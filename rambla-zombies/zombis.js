@@ -176,34 +176,106 @@ const DET = [
   ['esfera', 'cab', [0.075, -0.045, 0.125], [0.055, 0.055, 0.055], [0, 0, 0], 'blanco', 'ojoCol', 'c'],
   ['cilindro', 'cab', [0.075, -0.075, 0.12], [0.012, 0.07, 0.012], [0, 0, 0], 'sangre', 'ojoCol', 'c'],
   ...[-0.14, -0.045, 0.05, 0.14].map((x, i) => ['caja', 'cadera', [x, -0.17 - (i % 2) * 0.03, 0.14], [0.07, 0.15 + (i % 2) * 0.05, 0.012], [0.12, 0, (i - 1.5) * 0.14], 'jiron2', 'faldon', null]),
+  ['cilindro', 'cuerpo', [0, 0.75, 0.005], [0.1, 0.13, 0.095], [0.12, 0, 0], 'piel', null, 'c'],
   ...ARTE_DET
 ];
 const GORE_FLAGS = ['munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 const DET_N = {}; for (const r of DET) DET_N[r[0]] = (DET_N[r[0]] || 0) + 1;
 const FLAGS = ['pena', 'nac', 'cinto', 'gorra', 'barba', 'lentes', 'bufanda', 'cadena', 'mochila', 'termo', 'costillas', 'tajo', 'venda', 'chaleco', 'traje', 'corbata', 'rocas', 'garrafa', 'bultos', 'pesca', 'garrafas', 'garrafaMano', 'barra', 'bengala2', 'tambor', 'murga', ...ARTE_FLAGS, 'munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 
+
+// ===== v9.2: cuerpos esculpidos. Tornos (LatheGeometry, misma uv que las cápsulas → el atlas de ropa sigue andando) con perfil anatómico
+// y deformaciones por ángulo (pecho, panza, omóplatos, bíceps, gemelos), pliegues de tela y AO horneado por cavidad. Misma cantidad de mallas.
+const bump = (y, c, w) => { const t = (y - c) / w; return Math.exp(-t * t); };
+function torno(perfil, rs, def, cav, oscuro = 0.55) {
+  // perfil: [[r, y], ...] de abajo hacia arriba; def(x, y, z, fr, ang) → factor radial; cav(x, y, z, fr) → factor de luz (AO)
+  const g = new THREE.LatheGeometry(perfil.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y)), rs);
+  const p = g.attributes.position; let y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.count; i++) { y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i)); }
+  const c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ang = Math.atan2(x, z), fr = Math.cos(ang);
+    const k = def ? def(x, y, z, fr, ang) : 1; p.setXYZ(i, x * k, y, z * k);
+    const h = (y - y0) / ((y1 - y0) || 1), v = (oscuro + (1 - oscuro) * Math.pow(h, 0.7)) * (cav ? cav(x, y, z, fr, ang) : 1) * (1 - Math.random() * 0.05);
+    c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = Math.max(0.15, Math.min(1.1, v));
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals();
+  return g;
+}
+const PERFIL_TORSO = [[0, -0.34], [0.09, -0.335], [0.145, -0.315], [0.172, -0.28], [0.176, -0.24], [0.172, -0.17], [0.168, -0.1], [0.17, -0.04], [0.176, 0.02], [0.188, 0.08], [0.197, 0.13], [0.2, 0.18], [0.195, 0.225], [0.178, 0.265], [0.145, 0.3], [0.1, 0.33], [0.055, 0.352], [0, 0.36]];
+function defTorso(x, y, z, fr, ang, grosor = 1) {
+  let k = 1;
+  k += 0.11 * Math.pow(Math.max(0, fr), 2) * bump(y, 0.12, 0.085) * (1 + 0.25 * Math.abs(Math.sin(ang)));   // pecho
+  k += 0.09 * Math.pow(Math.max(0, fr), 1.5) * bump(y, -0.12, 0.09);   // panza
+  k += 0.05 * Math.max(0, -fr) * bump(y, 0.17, 0.08);                    // omóplatos
+  k -= 0.05 * Math.exp(-Math.pow(Math.PI - Math.abs(ang), 2) / 0.04) * (y > -0.22 && y < 0.26 ? 1 : 0); // canal de la columna
+  k += 0.08 * Math.pow(Math.abs(Math.sin(ang)), 3) * bump(y, 0.21, 0.07); // hombros anchos
+  k += 0.014 * Math.sin(ang * 7 + y * 22) * (y < 0.04 ? 1 : 0.3);       // pliegues de la remera
+  k += 0.045 * bump(y, -0.285, 0.025);                                   // ruedo con espesor
+  return k * grosor;
+}
+const cavTorso = (x, y, z, fr, ang) => 1 - 0.32 * Math.max(0, fr) * bump(y, 0.035, 0.035) - 0.22 * bump(y, -0.27, 0.03) - 0.3 * Math.pow(Math.abs(Math.sin(ang)), 4) * bump(y, 0.1, 0.06) - 0.18 * Math.exp(-Math.pow(Math.PI - Math.abs(ang), 2) / 0.05) + 0.12 * Math.max(0, fr) * bump(y, 0.15, 0.05);
+const geoTorso = (grosor = 1) => torno(PERFIL_TORSO, 13, (x, y, z, fr, a) => defTorso(x, y, z, fr, a, grosor), cavTorso, 0.5).scale(1.22, 1, 0.8);
+// brazo: hombro, bíceps, codo, antebrazo, muñeca (hueso en y=0, mano en -0.62)
+const geoBrazo = () => torno([[0, -0.58], [0.03, -0.575], [0.038, -0.55], [0.04, -0.5], [0.052, -0.42], [0.056, -0.37], [0.047, -0.3], [0.05, -0.26], [0.061, -0.19], [0.064, -0.13], [0.062, -0.07], [0.05, -0.02], [0.025, 0.005], [0, 0.01]], 7,
+  (x, y, z, fr) => 1 + 0.12 * Math.max(0, fr) * bump(y, -0.15, 0.06) + 0.08 * Math.max(0, -fr) * bump(y, -0.36, 0.06), (x, y, z, fr) => 1 - 0.25 * bump(y, -0.3, 0.025), 0.62);
+// pierna: muslo, rodilla, gemelo (atrás), tobillo; pliegues del pantalón abajo
+const geoPierna = () => torno([[0, -0.76], [0.04, -0.755], [0.052, -0.73], [0.055, -0.68], [0.068, -0.58], [0.075, -0.5], [0.068, -0.43], [0.072, -0.38], [0.085, -0.3], [0.093, -0.2], [0.098, -0.1], [0.095, -0.04], [0.06, -0.005], [0, 0.005]], 8,
+  (x, y, z, fr, a) => 1 + 0.12 * Math.max(0, -fr) * bump(y, -0.5, 0.07) + 0.05 * Math.max(0, fr) * bump(y, -0.2, 0.1) + 0.04 * Math.sin(a * 5 + y * 30) * bump(y, -0.66, 0.06), (x, y, z, fr) => 1 - 0.18 * bump(y, -0.4, 0.03) - 0.15 * bump(y, -0.68, 0.04), 0.45);
+// manga con espesor: tubo que se abre abajo y vuelve para adentro (se ve el borde)
+const geoManga = () => torno([[0.064, -0.17], [0.076, -0.205], [0.088, -0.2], [0.09, -0.15], [0.087, -0.08], [0.086, -0.02], [0.07, 0.03], [0.04, 0.055], [0, 0.06]], 8,
+  (x, y, z, fr, a) => 1 + 0.035 * Math.sin(a * 5 + y * 25) * (y < -0.05 ? 1 : 0.3), (x, y) => 1 - 0.4 * bump(y, -0.18, 0.02), 0.6);
+// cabeza: cejas, cuencas, pómulos, mejillas chupadas, mandíbula angosta, nuca, nariz
+function geoCabeza() {
+  const g = new THREE.SphereGeometry(0.155, 14, 10), p = g.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const nx = x / 0.155, ny = y / 0.155, nz = z / 0.155; let k = 1, l = 1;
+    const ojo = Math.exp(-(Math.pow(Math.abs(nx) - 0.37, 2) + Math.pow(ny - 0.14, 2)) / 0.025) * Math.max(0, nz);
+    k += 0.07 * Math.exp(-Math.pow(ny - 0.32, 2) / 0.01) * Math.max(0, nz - 0.4) * 1.6;               // cejas
+    k -= 0.07 * ojo; l -= 0.45 * ojo;                                                                    // cuencas hundidas
+    k += 0.06 * Math.exp(-(Math.pow(Math.abs(nx) - 0.55, 2) + Math.pow(ny + 0.02, 2)) / 0.03) * Math.max(0, nz);   // pómulos
+    const mej = Math.exp(-(Math.pow(Math.abs(nx) - 0.5, 2) + Math.pow(ny + 0.38, 2)) / 0.03) * Math.max(0, nz); k -= 0.07 * mej; l -= 0.25 * mej; // mejillas chupadas
+    k += 0.12 * Math.exp(-(nx * nx * 12 + Math.pow(ny + 0.02, 2) * 8)) * Math.max(0, nz - 0.7) * 3;     // nariz
+    if (ny < -0.3) x *= 1 - 0.18 * Math.min(1, (-0.3 - ny) / 0.6);                                       // mandíbula más angosta
+    if (nz < 0 && ny > -0.2) k += 0.05 * -nz;                                                             // nuca
+    l -= 0.25 * Math.max(0, -ny - 0.6);
+    p.setXYZ(i, x * k, y * k * 1.12, z * k * 1.05); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = Math.max(0.3, l * (0.75 + 0.25 * (ny + 1) / 2));
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); return g;
+}
+// redondea una caja hacia un elipsoide (bordes biselados) y deforma con f(x,y,z) → [x,y,z]
+function cajaRedonda(w, h, d, sx, sy, sz, k, f, oscuro = 0.6) {
+  const g = new THREE.BoxGeometry(w, h, d, sx, sy, sz), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i) / (w / 2), p.getY(i) / (h / 2), p.getZ(i) / (d / 2)); const L = v.length() || 1;
+    const e = v.clone().multiplyScalar(1 / L * 1.15), m = v.lerp(e, k); let x = m.x * w / 2, y = m.y * h / 2, z = m.z * d / 2;
+    if (f) [x, y, z] = f(x, y, z); p.setXYZ(i, x, y, z);
+  }
+  g.computeVertexNormals(); return ao(g, oscuro, 0.06);
+}
+
 const PARTES = {
-  torso: { geo: ao(cap(0.19, 0.3, 4, 12).scale(1.25, 1, 0.78), 0.5), n: 1 },
+  torso: { geo: geoTorso(), n: 1 },
   cadera: { geo: ao(cap(0.13, 0.16, 2, 8).rotateZ(Math.PI / 2).scale(1, 1, 0.9), 0.6), n: 1 },
   jiron: { geo: ao(new THREE.BoxGeometry(0.11, 0.16, 0.025).translate(0, -0.08, 0), 0.5), n: 3 },
   mancha: { geo: new THREE.CircleGeometry(0.5, 7), n: 2, basic: false },
-  cabeza: { geo: ao(new THREE.SphereGeometry(0.155, 12, 9).scale(1, 1.12, 1.05), 0.6), n: 1 },
-  mandibula: { geo: ao(new THREE.BoxGeometry(0.2, 0.07, 0.17, 2, 1, 2).translate(0, -0.035, 0.06), 0.7), n: 1 },
+  cabeza: { geo: geoCabeza(), n: 1 },
+  mandibula: { geo: cajaRedonda(0.2, 0.075, 0.17, 4, 2, 4, 0.55, (x, y, z) => [x * (1 - 0.25 * Math.max(0, z / 0.085)), y - 0.035 - 0.012 * Math.max(0, z / 0.085), z + 0.06 + 0.012 * Math.max(0, 1 - Math.abs(x) / 0.05)], 0.65), n: 1 },
   boca: { geo: new THREE.BoxGeometry(0.13, 0.06, 0.05), n: 1 },
   pelo: { geo: ao(new THREE.SphereGeometry(0.165, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(1, 1.1, 1.08), 0.7), n: 1 },
   ojo: { geo: new THREE.SphereGeometry(0.03, 6, 4), n: 2, basic: true },
-  manga: { geo: ao(cap(0.082, 0.12, 2, 8).translate(0, -0.11, 0), 0.6), n: 2 },
-  brazo: { geo: ao(cap(0.058, 0.46, 3, 8).translate(0, -0.29, 0), 0.65), n: 2 },
-  mano: { geo: ao(new THREE.SphereGeometry(0.065, 7, 5).scale(0.9, 1.2, 0.7), 0.6), n: 2 },
-  pierna: { geo: ao(cap(0.088, 0.58, 2, 9).translate(0, -0.38, 0), 0.45), n: 2 },
-  zapato: { geo: ao(new THREE.BoxGeometry(0.13, 0.09, 0.25).translate(0, 0, 0.04), 0.6), n: 2 },
+  manga: { geo: geoManga(), n: 2 },
+  brazo: { geo: geoBrazo(), n: 2 },
+  mano: { geo: cajaRedonda(0.1, 0.15, 0.05, 4, 4, 2, 0.6, (x, y, z) => [x * (1 + 0.15 * Math.max(0, -y / 0.075)) + (y < -0.02 ? 0.006 * Math.sin(x * 90) : 0), y - 0.01, z + (y > -0.01 && x > 0.02 ? 0.02 : 0) - 0.012 * Math.max(0, -y / 0.075)], 0.55), n: 2 },
+  pierna: { geo: geoPierna(), n: 2 },
+  zapato: { geo: cajaRedonda(0.13, 0.095, 0.26, 3, 2, 5, 0.45, (x, y, z) => [x * (z > 0.06 ? 1 - (z - 0.06) * 1.6 : 1) * (y < -0.03 ? 1.06 : 1), y * (z > 0.08 ? 1 - (z - 0.08) * 2.2 : 1) + (z > 0.08 ? -0.01 : 0), z + 0.04], 0.5), n: 2 },
   // piezas de detalle (ver DET): geometrías unitarias que se escalan con el hueso al que están pegadas
   caja: { geo: ao(new THREE.BoxGeometry(1, 1, 1), 0.82, 0.05), n: DET_N.caja },
   cilindro: { geo: ao(new THREE.CylinderGeometry(0.5, 0.5, 1, 9), 0.75, 0.05), n: DET_N.cilindro },
   esfera: { geo: ao(new THREE.SphereGeometry(0.5, 7, 5), 0.8, 0.05), n: DET_N.esfera },
   toro: { geo: ao(new THREE.TorusGeometry(0.5, 0.08, 5, 14).rotateX(Math.PI / 2), 0.85, 0.05), n: DET_N.toro },
   gorra: { geo: ao(new THREE.SphereGeometry(0.172, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 1, 1.06), 0.75, 0.05), n: DET_N.gorra },
-  chaleco: { geo: ao(cap(0.205, 0.3, 3, 10).scale(1.28, 1, 0.84), 0.65, 0.08), n: DET_N.chaleco },
+  chaleco: { geo: geoTorso(1.075), n: DET_N.chaleco },
   roca: { geo: ao(new THREE.DodecahedronGeometry(0.13, 0), 0.6, 0.15), n: DET_N.roca },
   pua: { geo: ao(new THREE.ConeGeometry(0.07, 0.3, 5).translate(0, 0.15, 0), 0.6, 0.15), n: DET_N.pua },
   onda: { geo: new THREE.TorusGeometry(0.2, 0.012, 4, 20), n: DET_N.onda, basic: true }
@@ -359,7 +431,7 @@ export function prepararZombi(z, tipo) {
   z.mandibula.rotation.set(0, 0, 0);
   z.sinBrazo[0] = z.sinBrazo[1] = false; z.sinPierna[0] = z.sinPierna[1] = false; for (const k of GORE_FLAGS) z.f[k] = false; z.cortaCD = 0; z.encorva = Math.random() * 0.3; z.ladeo = (Math.random() - 0.5) * 0.5; z.postura = Math.random() < 0.18 ? 1 : Math.random() < 0.3 ? 2 : 0; z.faldonOk = Math.random() < 0.55; z.flanco = (Math.random() * 2 - 1); z.slot = (slotZ = (slotZ + 2.39996) % 6.2832); z.slotOk = false; z.orbita = false; z.orbT = 0; z.alerta = 0; z.quemaT = 0; z.quemaD = 0; z.decT = Math.random() * 0.1; z.dirX = undefined; z.modV = 1; z.rugidoT = 8; z.piedraT = 5; z.explotado = false; z.rodeo = 1; z.rodeoT = 0; z.chequeoT = 2; z.distPrev = 1e9; z.trancado = 0; z.accion = ''; z.cargaT = 0;
   z.g.rotation.set(0, 0, 0); z.cuerpo.rotation.set(0, 0, 0); z.cabeza.rotation.set(0, 0, 0); z.cuerpo.position.set(0, 0.86, 0);
-  z.torso.scale.set(1, 1, 1); z.cab.scale.set(1, 1, 1); z.cadera.position.set(0, 0.9, 0); z.cadera.rotation.set(0, 0, 0);
+  z.torso.scale.set(1, 1, 1); z.cab.scale.set(0.93 + Math.random() * 0.13, 0.92 + Math.random() * 0.16, 0.94 + Math.random() * 0.12); z.mandibula.scale.set(0.9 + Math.random() * 0.22, 0.85 + Math.random() * 0.35, 0.9 + Math.random() * 0.2); z.cadera.position.set(0, 0.9, 0); z.cadera.rotation.set(0, 0, 0);
   z.cPiel.setHex(elegir(PIEL)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08);
   z.cRemera.setHex(elegir(REMERA)).offsetHSL(0, -0.1 * Math.random(), -0.08 * Math.random());
   z.cPant.setHex(elegir(PANT)); z.cSangre.setHex(0x6a0808);
