@@ -616,7 +616,7 @@ export function crearFisica(scene, colisiones, cb = {}) {
   const sangre = crearSangre(scene);
   const cero = new THREE.Matrix4().makeScale(0, 0, 0), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
   // ---------- marcas de bala: agujero que nace al rojo vivo y se enfría ----------
-  const NM_ = 48; let iM = 0, usadosM = 0;
+  const NM_ = 112; let iM = 0, usadosM = 0;
   const texM = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
     const g = x.createRadialGradient(16, 16, 0, 16, 16, 15); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.95)'); g.addColorStop(0.55, 'rgba(160,160,160,0.6)'); g.addColorStop(1, 'rgba(120,120,120,0)');
@@ -632,7 +632,7 @@ export function crearFisica(scene, colisiones, cb = {}) {
   imM.frustumCulled = false; imM.count = 0; imM.renderOrder = 2; scene.add(imM);
   const mEdad = new Float32Array(NM_), mVida = new Float32Array(NM_), mTipo = new Uint8Array(NM_);
   for (let i = 0; i < NM_; i++) imM.setMatrixAt(i, cero);
-  const CAL_M = new THREE.Color(4, 1.5, 0.35), FRIO = [new THREE.Color(0.05, 0.05, 0.055), new THREE.Color(0.13, 0.08, 0.04), new THREE.Color(0.09, 0.09, 0.085)];
+  const CAL_M = new THREE.Color(4, 1.5, 0.35), FRIO = [new THREE.Color(0.05, 0.05, 0.055), new THREE.Color(0.13, 0.08, 0.04), new THREE.Color(0.09, 0.09, 0.085), new THREE.Color(0.2, 0.012, 0.012)];
   const _n = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1), _qr = new THREE.Quaternion();
   let acM = 0;
   const marcas = {
@@ -640,10 +640,10 @@ export function crearFisica(scene, colisiones, cb = {}) {
     marca(p, nx, ny, nz, tipo) {
       const i = iM; iM = (iM + 1) % NM_;
       _n.set(nx, ny, nz).normalize(); _q.setFromUnitVectors(_Z, _n); _qr.setFromAxisAngle(_Z, Math.random() * 6.28); _q.multiply(_qr);
-      const s = tipo === 1 ? 0.1 : 0.075 + Math.random() * 0.03;
+      const s = tipo === 3 ? 0.14 + Math.random() * 0.3 : tipo === 1 ? 0.1 : 0.075 + Math.random() * 0.03;
       _m4.compose(_p.set(p.x + _n.x * 0.012, p.y + _n.y * 0.012, p.z + _n.z * 0.012), _q, _s.set(s, s, s));
       imM.setMatrixAt(i, _m4); imM.instanceMatrix.needsUpdate = true;
-      mEdad[i] = 0; mVida[i] = 10; mTipo[i] = tipo; extraM.array[i * 2] = 1; extraM.needsUpdate = true;
+      mEdad[i] = 0; mVida[i] = tipo === 3 ? 45 : 10; mTipo[i] = tipo; extraM.array[i * 2] = 1; extraM.needsUpdate = true;
       imM.setColorAt(i, tipo === 0 ? CAL_M : FRIO[tipo]); imM.instanceColor.needsUpdate = true;
       if (i + 1 > usadosM) { usadosM = i + 1; imM.count = usadosM; }
     },

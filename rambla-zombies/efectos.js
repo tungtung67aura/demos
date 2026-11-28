@@ -76,10 +76,15 @@ export function crearEfectos(scene) {
   // v8: además garrafas (jefe y lanzagarrafas) y bengalas (jefe y pistola de bengalas). Pool fijo por tipo.
   const matBengala = new THREE.SpriteMaterial({ map: brilloTex('rgba(255,70,30,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   const geoGarrafa = new THREE.CylinderGeometry(0.2, 0.2, 0.42, 10), matGarrafa = new THREE.MeshStandardMaterial({ color: 0xd8641c, roughness: 0.5, metalness: 0.3 });
-  const TIPOS_P = [['baba', 10], ['piedra', 4], ['garrafa', 8], ['bengala', 8]];
+  // v9.1: lanzables del jugador: botella de grappa con trapo prendido y ristra de petardos
+  const geoBotella = (() => { const a = new THREE.CylinderGeometry(0.065, 0.07, 0.24, 8), b = new THREE.CylinderGeometry(0.022, 0.05, 0.12, 8).translate(0, 0.18, 0); const g = new THREE.BufferGeometry(); const pa = [a, b].map(x => x.toNonIndexed()); const n = pa.reduce((s, x) => s + x.attributes.position.count, 0); const P = new Float32Array(n * 3), N = new Float32Array(n * 3); let k = 0; for (const x of pa) { P.set(x.attributes.position.array, k * 3); N.set(x.attributes.normal.array, k * 3); k += x.attributes.position.count; } g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); return g; })();
+  const matBotella = new THREE.MeshStandardMaterial({ color: 0x5c8a3a, roughness: 0.15, metalness: 0.1, emissive: 0x142008 });
+  const geoPetardo = new THREE.CylinderGeometry(0.035, 0.035, 0.3, 6), matPetardo = new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.6, emissive: 0x300404 });
+  const geoCono = new THREE.ConeGeometry(0.2, 0.48, 8), matCono = new THREE.MeshStandardMaterial({ color: 0xff6a10, roughness: 0.5, emissive: 0x401400 });
+  const TIPOS_P = [['baba', 10], ['piedra', 4], ['garrafa', 8], ['bengala', 8], ['molotov', 4], ['petardo', 4], ['cono', 6]];
   for (const [tipo, n] of TIPOS_P) for (let i = 0; i < n; i++) {
     const piedra = tipo === 'piedra';
-    const obj = piedra ? new THREE.Mesh(geoPiedra, matPiedra) : tipo === 'garrafa' ? new THREE.Mesh(geoGarrafa, matGarrafa) : new THREE.Sprite(tipo === 'bengala' ? matBengala : matBaba);
+    const obj = piedra ? new THREE.Mesh(geoPiedra, matPiedra) : tipo === 'garrafa' ? new THREE.Mesh(geoGarrafa, matGarrafa) : tipo === 'molotov' ? new THREE.Mesh(geoBotella, matBotella) : tipo === 'petardo' ? new THREE.Mesh(geoPetardo, matPetardo) : tipo === 'cono' ? new THREE.Mesh(geoCono, matCono) : new THREE.Sprite(tipo === 'bengala' ? matBengala : matBaba);
     if (tipo === 'baba') obj.scale.setScalar(0.7); if (tipo === 'bengala') obj.scale.setScalar(0.9);
     obj.visible = false; scene.add(obj);
     const sombra = new THREE.Mesh(geoSombra, matSombra); sombra.visible = false; scene.add(sombra);
@@ -90,11 +95,12 @@ export function crearEfectos(scene) {
   // pedazos: brazos y cabezas que salen volando, rebotan y quedan en el piso (instanciados, 2 draw calls)
   const matGib = new THREE.MeshStandardMaterial({ roughness: 0.8 });
   const gBrazo = new THREE.CapsuleGeometry(0.06, 0.5, 2, 6), gCabeza = new THREE.SphereGeometry(0.16, 8, 6);
-  const NB = 16, NCAB = 10, VIDA_GIB = 16;
+  const NB = 16, NCAB = 10, NTR = 40, VIDA_GIB = 16;
+  const gTrozo = new THREE.IcosahedronGeometry(0.07, 0).scale(1.3, 0.8, 1), imTrozo = new THREE.InstancedMesh(gTrozo, matGib, NTR);
   const imBrazo = new THREE.InstancedMesh(gBrazo, matGib, NB), imCabeza = new THREE.InstancedMesh(gCabeza, matGib, NCAB);
-  [imBrazo, imCabeza].forEach(im => { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color()); im.count = 0; im.frustumCulled = false; scene.add(im); });
+  [imBrazo, imCabeza, imTrozo].forEach(im => { im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color()); im.count = 0; im.frustumCulled = false; scene.add(im); });
   const gibs = [];
-  for (let i = 0; i < NB + NCAB; i++) gibs.push({ cab: i >= NB, t: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), qf: new THREE.Quaternion(), w: new THREE.Vector3(),
+  for (let i = 0; i < NB + NCAB + NTR; i++) gibs.push({ cab: i >= NB && i < NB + NCAB, k: i < NB ? 0 : i < NB + NCAB ? 1 : 2, sx: 1, sy: 1, t: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), qf: new THREE.Quaternion(), w: new THREE.Vector3(),
     c: new THREE.Color(), quieto: false, asienta: 0, toco: false, orden: 0, P: new Float32Array(3) });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), vs = new THREE.Vector3(), dq = new THREE.Quaternion(), eje = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   let ordenGib = 0;
@@ -123,6 +129,11 @@ export function crearEfectos(scene) {
     llama(x, y, z) { fuego.emitir(x, y, z, (Math.random() - .5) * 0.5, 1.4 + Math.random(), (Math.random() - .5) * 0.5, 0.3 + Math.random() * 0.2, 1.5, 0.55, 0.12); },
     humoColor(x, y, z, n, r, g, b, abre = 3) { for (let k = 0; k < n; k++) humo.emitir(x + (Math.random() - .5) * 2, y + Math.random() * 1.5, z + (Math.random() - .5) * 2, (Math.random() - .5) * abre, 0.5 + Math.random(), (Math.random() - .5) * abre, 2 + Math.random() * 1.5, r, g, b); },
     confeti(x, y, z, dx, dz, n = 30) { const C = [[1.6, 0.3, 0.3], [0.3, 0.6, 1.6], [1.6, 1.4, 0.2], [0.3, 1.5, 0.4], [1.5, 0.4, 1.5]]; for (let k = 0; k < n; k++) { const c = C[k % 5], s = 4 + Math.random() * 6; chispas.emitir(x, y, z, dx * s + (Math.random() - .5) * 4, 1 + Math.random() * 3, dz * s + (Math.random() - .5) * 4, 0.6 + Math.random() * 0.5, c[0], c[1], c[2]); } },
+    estallido(x, y, z) { // v9.1: un petardo: fogonazo blanco, chispas y humito (barato: sin luz ni anillo)
+      for (let k = 0; k < 14; k++) chispas.emitir(x, y, z, (Math.random() - .5) * 9, Math.random() * 6, (Math.random() - .5) * 9, 0.18 + Math.random() * 0.25, 2.0, 1.7, 0.9);
+      for (let k = 0; k < 3; k++) fuego.emitir(x, y, z, (Math.random() - .5) * 2, 1 + Math.random(), (Math.random() - .5) * 2, 0.12, 2.0, 1.6, 1.0);
+      for (let k = 0; k < 2; k++) humo.emitir(x, y + 0.2, z, (Math.random() - .5), 0.6, (Math.random() - .5), 1.1, 0.5, 0.48, 0.45);
+    },
     chispaAzul(x, y, z, n = 5) { for (let k = 0; k < n; k++) chispas.emitir(x, y, z, (Math.random() - .5) * 6, Math.random() * 4, (Math.random() - .5) * 6, 0.2 + Math.random() * 0.2, 0.5, 0.9, 2.0); },
     explosion(p, radio = 4, verde = false) {
       const r = verde ? 0.6 : 1.8, g = verde ? 1.6 : 0.8, b = verde ? 0.3 : 0.25;
@@ -158,7 +169,9 @@ export function crearEfectos(scene) {
         if (!pr.vivo) continue;
         pr.v.y -= pr.g * dt; pr.p.addScaledVector(pr.v, dt);
         pr.obj.position.copy(pr.p);
-        if (pr.piedra || pr.tipo === 'garrafa') { pr.obj.rotation.x += dt * 5; pr.obj.rotation.z += dt * 3; }
+        if (pr.piedra || pr.tipo === 'garrafa' || pr.tipo === 'molotov' || pr.tipo === 'petardo' || pr.tipo === 'cono') { pr.obj.rotation.x += dt * 9; pr.obj.rotation.z += dt * 4; }
+        if (pr.tipo === 'molotov' && (pr.eT -= dt) <= 0) { pr.eT = 0.025; fuego.emitir(pr.p.x, pr.p.y + 0.1, pr.p.z, (Math.random() - .5) * 0.4, 0.6, (Math.random() - .5) * 0.4, 0.22, 1.8, 0.6, 0.15); }
+        if (pr.tipo === 'petardo' && (pr.eT -= dt) <= 0) { pr.eT = 0.03; chispas.emitir(pr.p.x, pr.p.y + 0.12, pr.p.z, (Math.random() - .5) * 2, Math.random() * 2, (Math.random() - .5) * 2, 0.18, 1.8, 1.3, 0.5); }
         if (pr.tipo === 'bengala' && (pr.eT -= dt) <= 0) { pr.eT = 0.03; fuego.emitir(pr.p.x, pr.p.y, pr.p.z, (Math.random() - .5) * 0.6, 0.4, (Math.random() - .5) * 0.6, 0.25, 1.8, 0.45, 0.15); }
         const yp = pisoEn(pr.p.x, pr.p.z);
         pr.sombra.position.set(pr.p.x, yp + 0.05, pr.p.z);
@@ -166,11 +179,11 @@ export function crearEfectos(scene) {
         if ((pr.p.y <= yp + 0.1 && pr.v.y < 0) || (choque && choque(pr))) { pr.vivo = false; pr.obj.visible = pr.sombra.visible = pr.aviso.visible = false; alCaer(pr); }
       }
     },
-    gib(p, v, color, cab) {
-      let g = null, viejo = null;
-      for (const x of gibs) { if (x.cab !== cab) continue; if (x.t <= 0) { g = x; break; } if (!viejo || x.orden < viejo.orden) viejo = x; }
+    gib(p, v, color, cab, kind) {
+      let g = null, viejo = null; const k = kind === 'trozo' ? 2 : cab ? 1 : 0;
+      for (const x of gibs) { if (x.k !== k) continue; if (x.t <= 0) { g = x; break; } if (!viejo || x.orden < viejo.orden) viejo = x; }
       g = g || viejo; if (!g) return;
-      g.t = VIDA_GIB; g.p.copy(p); g.v.copy(v); g.orden = ++ordenGib; g.quieto = false; g.asienta = 0; g.toco = false;
+      g.t = VIDA_GIB * (k === 2 ? 0.8 : 1); g.sx = kind === 'pierna' ? 1.35 : k === 2 ? 0.7 + Math.random() * 1.1 : 1; g.sy = kind === 'pierna' ? 1.45 : g.sx; g.p.copy(p); g.v.copy(v); g.orden = ++ordenGib; g.quieto = false; g.asienta = 0; g.toco = false;
       g.q.setFromAxisAngle(eje.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(), Math.random() * 6);
       g.w.set((Math.random() - .5) * 18, (Math.random() - .5) * 18, (Math.random() - .5) * 18); g.c.copy(color);
     },
@@ -206,10 +219,10 @@ export function crearEfectos(scene) {
       chispas.sim(dt); humo.sim(dt); fuego.sim(dt); babas.sim(dt); astillas.sim(dt);
       if (luzT > 0) { luzT -= dt; luz.intensity = Math.max(0, luzT / 0.35) * 160; } else luz.intensity = 0;
       for (const an of anillos) if (an.t > 0) { an.t -= dt; const k = 1 - an.t / 0.45; an.m.scale.setScalar(0.5 + k * an.r); an.m.material.opacity = (1 - k) * 0.8; if (an.t <= 0) an.m.visible = false; }
-      let nb = 0, nc = 0;
+      let nb = 0, nc = 0, nt = 0;
       for (const g of gibs) {
         if (g.t <= 0) continue;
-        g.t -= dt; const rg = g.cab ? 0.15 : 0.07;
+        g.t -= dt; const rg = g.k === 1 ? 0.15 : g.k === 2 ? 0.05 * g.sx : 0.07;
         if (!g.quieto) {
           const ox = g.p.x, oy = g.p.y, oz = g.p.z, fO = pisoEn(ox, oz);
           g.v.y -= 14 * dt; g.p.addScaledVector(g.v, dt);
@@ -222,7 +235,7 @@ export function crearEfectos(scene) {
             g.v.x *= 0.55; g.v.z *= 0.55; g.v.y = Math.abs(g.v.y) * 0.32; g.w.multiplyScalar(0.55);
             if (g.v.lengthSq() < 0.35) { // se quedó: lo acuesta derecho en el piso
               g.quieto = true; g.asienta = 0;
-              if (!g.cab) { eje.set(0, 1, 0).applyQuaternion(g.q); eje.y = 0; if (eje.lengthSq() < 1e-4) eje.set(1, 0, 0); eje.normalize(); g.qf.setFromUnitVectors(Y, eje); } else g.qf.copy(g.q);
+              if (g.k === 0) { eje.set(0, 1, 0).applyQuaternion(g.q); eje.y = 0; if (eje.lengthSq() < 1e-4) eje.set(1, 0, 0); eje.normalize(); g.qf.setFromUnitVectors(Y, eje); } else g.qf.copy(g.q);
             }
           }
           const wl = g.w.length();
@@ -230,11 +243,12 @@ export function crearEfectos(scene) {
         } else if (g.asienta < 1) { g.asienta = Math.min(1, g.asienta + dt * 5); g.q.slerp(g.qf, g.asienta); }
         if (g.t < 1.2) g.p.y -= dt * 0.12; // se hunde al final
         const s = g.t < 0.4 ? g.t / 0.4 : 1;
-        m4.compose(g.p, g.q, vs.set(s, s, s));
-        const im = g.cab ? imCabeza : imBrazo, i = g.cab ? nc++ : nb++;
+        m4.compose(g.p, g.q, vs.set(s * g.sx, s * g.sy, s * g.sx));
+        const im = g.k === 1 ? imCabeza : g.k === 2 ? imTrozo : imBrazo, i = g.k === 1 ? nc++ : g.k === 2 ? nt++ : nb++;
         im.setMatrixAt(i, m4); im.setColorAt(i, g.c);
       }
-      imBrazo.count = nb; imCabeza.count = nc;
+      imBrazo.count = nb; imCabeza.count = nc; imTrozo.count = nt;
+      if (nt) { imTrozo.instanceMatrix.needsUpdate = true; imTrozo.instanceColor.needsUpdate = true; }
       if (nb) { imBrazo.instanceMatrix.needsUpdate = true; imBrazo.instanceColor.needsUpdate = true; }
       if (nc) { imCabeza.instanceMatrix.needsUpdate = true; imCabeza.instanceColor.needsUpdate = true; }
     }

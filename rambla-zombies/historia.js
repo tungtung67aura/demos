@@ -173,7 +173,7 @@ function baliza() { // columna de luz para «llegar»
 export function crearHistoria(G) {
   const $ = id => document.getElementById(id);
   const raiz = new THREE.Group(); G.scene.add(raiz);
-  let esperaT = 0, cap = null, paso = -1, P = null, pT = 0, objeto = null, bal = null, bus = null, ruta = null, rutaK = 0, spawnT = 0, jefeZ = null, escena = null, enCurso = false, usarListo = false, falloT = 0;
+  let stallT = 0, busSale = 0, parado = 0, esperaT = 0, cap = null, paso = -1, P = null, pT = 0, objeto = null, bal = null, bus = null, ruta = null, rutaK = 0, spawnT = 0, jefeZ = null, escena = null, enCurso = false, usarListo = false, falloT = 0;
   const OBJ = G.OBJ, _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = {};
   const H = {
     get activo() { return enCurso; }, get cap() { return cap; }, get paso() { return P; }, get escena() { return escena; },
@@ -187,9 +187,10 @@ export function crearHistoria(G) {
     objeto = bal = bus = ruta = null; OBJ.activo = false; jefeZ = null; escena = null; P = null; paso = -1; G.camEsc(null); G.interactuar(null);
     $('hist-obj').classList.remove('on'); $('hist-flecha').classList.remove('on'); $('hist-usar').classList.add('oculto'); $('dialogo').classList.remove('on'); $('franjas').classList.remove('on');
   }
-  function empezar(c) {
+  function empezar(c, desde = 0) { // desde: paso donde retoma (checkpoint tras un fallo); 0 = capítulo entero con su intro
     limpiar(); cap = c; enCurso = true; G.oleada(c.oleada);
     const d = c.pasos.find(q => q.t === 'defender'); if (d) colocar(d);
+    if (desde > 0 && desde < c.pasos.length) { paso = desde - 1; siguientePaso(); return; }
     if (c.intro) iniciarEscena(c.intro, () => siguientePaso()); else siguientePaso();
   }
   // ----- escenas
@@ -229,7 +230,7 @@ export function crearHistoria(G) {
   function siguientePaso() {
     paso++; jefeZ = null; OBJ.activo = false; if (bal) { raiz.remove(bal); bal = null; } $('hist-usar').classList.add('oculto'); G.interactuar(null); usarListo = false;
     if (paso >= cap.pasos.length) { if (cap.outro) iniciarEscena(cap.outro, terminarCapitulo); else terminarCapitulo(); return; }
-    P = cap.pasos[paso]; pT = 0; spawnT = 1.5;
+    P = cap.pasos[paso]; pT = 0; spawnT = 1.5; stallT = 0;
     if (P.t === 'escena') { iniciarEscena(cap[P.ref], siguientePaso); return; }
     G.sonido('objetivo'); G.mensaje(P.txt, `Capítulo ${cap.id} · ${cap.titulo}`);
     if (P.t === 'oleada') { G.cola(P.n); }
@@ -238,7 +239,7 @@ export function crearHistoria(G) {
       ponerObjetivo(objeto.position.x, objeto.position.z, objeto.userData.r, P.vida, objeto.userData.caja, objeto.rotation.y);
     }
     if (P.t === 'llegar') { bal = baliza(); G.aMundo(P.en[0], P.en[1], bal.position); bal.position.y = G.piso(P.en[1]); raiz.add(bal); }
-    if (P.t === 'escoltar') armarBus();
+    OBJ.k = 1; if (P.t === 'escoltar') { armarBus(); OBJ.k = 0.5; } // el ómnibus aguanta más (cada golpe vale la mitad)
     if (P.t === 'jefe') { G.jefe(P.tipo); jefeZ = G.jefeZ(); }
   }
   function colocar(Q) { // la utilería del objetivo ya está en escena desde la intro
@@ -251,10 +252,10 @@ export function crearHistoria(G) {
   function completar() {
     const t = P.t; G.sonido('objetivo');
     if (t === 'defender' || t === 'aguantar') G.limpiarHorda(t === 'defender');
-    if (t === 'escoltar' && bus) bus.userData.v = 0;
+    if (t === 'escoltar' && bus) { bus.userData.v = 0; G.limpiarHorda(true); }
     siguientePaso();
   }
-  function fallar(motivo) { if (!enCurso) return; enCurso = false; OBJ.activo = false; G.fallo(motivo); }
+  function fallar(motivo) { if (!enCurso) return; enCurso = false; OBJ.activo = false; G.fallo(motivo, Math.max(0, paso)); }
   function terminarCapitulo() { enCurso = false; OBJ.activo = false; G.capituloListo(cap); }
   // ----- ómnibus
   function armarBus() {
@@ -264,7 +265,7 @@ export function crearHistoria(G) {
       ruta.push(d);
     }
     for (let k = 1; k < ruta.length - 1; k++) ruta[k] = (ruta[k - 1] + ruta[k] * 2 + ruta[k + 1]) / 4; // suaviza los cambios de carril
-    rutaK = 0; bus.userData.v = 0; ponerBus(0); ponerObjetivo(bus.position.x, bus.position.z, 0, P.vida, [6.1, 1.35], bus.rotation.y);
+    rutaK = 0; bus.userData.v = 0; busSale = 0; ponerBus(0); ponerObjetivo(bus.position.x, bus.position.z, 0, P.vida, [6.1, 1.35], bus.rotation.y);
   }
   function ponerBus(k) {
     const i0 = Math.floor(k), f = k - i0, d = ruta[Math.min(ruta.length - 1, i0)] * (1 - f) + ruta[Math.min(ruta.length - 1, i0 + 1)] * f;
@@ -290,7 +291,7 @@ export function crearHistoria(G) {
       if (OBJ.vida <= 0) { fallar(P.t === 'escoltar' ? 'Se llenó el ómnibus de muertos' : P.obj === 'parrilla' ? 'Se perdió la parrilla del Tano' : P.obj === 'antena' ? 'Se cayó la señal' : 'Perdiste lo que tenías que cuidar'); return; }
     }
     const t = P.t;
-    if (t === 'oleada') { if (G.quedan() === 0 && pT > 1) completar(); }
+    if (t === 'oleada') { if (G.quedan() === 0 && pT > 1) completar(); else if (pT > 110 && G.quedan() <= 3 && (stallT += dt) > 8) { stallT = 0; G.avisoHist('Los últimos se escondieron: salen a buscarte'); G.acercarTodos(); } }
     else if (t === 'defender' || t === 'aguantar') {
       if ((spawnT -= dt) <= 0) { spawnT = P.cada * (0.7 + Math.random() * 0.6); if (G.vivos() < G.maxZ()) G.spawnHist(t === 'defender' && Math.random() < 0.65, P.oleada); }
       if (pT >= P.seg) completar();
@@ -302,15 +303,20 @@ export function crearHistoria(G) {
         else if (!usarListo) { usarListo = true; const b = $('hist-usar'); b.innerHTML = `${G.tecla()} ${P.usar}`; b.classList.remove('oculto'); G.interactuar(() => { if (usarListo) { usarListo = false; G.sonido('objetivo'); completar(); } }); }
       } else if (usarListo) { usarListo = false; $('hist-usar').classList.add('oculto'); G.interactuar(null); }
     } else if (t === 'escoltar') {
+      // v9.1: el ómnibus NUNCA se clava. Camina siempre; los que le pegan lo frenan (hasta 35%), si te alejás va más despacio (hasta 45%), pero sigue.
       const dJ = Math.hypot(J.pos.x - bus.position.x, J.pos.z - bus.position.z);
       let pegados = 0; for (const z of G.zombis()) if (z.vivo && z.atacaObj) pegados++;
-      const quiere = dJ < 16 && pegados === 0 ? 2.4 : 0; bus.userData.v += (quiere - bus.userData.v) * Math.min(1, dt * 1.5);
+      const km = Math.max(0.35, 1 - 0.1 * pegados) * (dJ >= 16 ? 0.45 : 1), quiere = Math.max(0.9, 2.4 * km);
+      bus.userData.v += (quiere - bus.userData.v) * Math.min(1, dt * 2.5);
       rutaK = Math.min(ruta.length - 1, rutaK + bus.userData.v * dt / 1.68); ponerBus(rutaK);
       OBJ.x = bus.position.x; OBJ.z = bus.position.z; OBJ.rot = bus.rotation.y;
-      if ((spawnT -= dt) <= 0) { spawnT = 1.1 * (0.7 + Math.random() * 0.6); if (G.vivos() < G.maxZ()) G.spawnHist(Math.random() < 0.55); }
-      if (falloT > 0) falloT -= dt; else if (dJ >= 16) { falloT = 4; G.aviso('El ómnibus se paró: volvé al lado'); } else if (pegados > 0) { falloT = 4; G.aviso('¡Te están frenando el bondi!'); }
+      // tope de zombis: a lo sumo 8 a la vez, 38 en total, y se corta cuando ya está cerca de llegar
+      const total = P.total || 38, tope = Math.min(G.maxZ(), P.max || 8), cerca = rutaK > (ruta.length - 1) * 0.86;
+      if ((spawnT -= dt) <= 0) { spawnT = 1.5 * (0.7 + Math.random() * 0.6); if (!cerca && busSale < total && G.vivos() < tope) { busSale++; G.spawnHist(Math.random() < 0.55); } }
+      if (falloT > 0) falloT -= dt; else if (dJ >= 16) { falloT = 5; G.aviso('El ómnibus sigue: no te quedes atrás'); } else if (pegados > 0) { falloT = 4; G.aviso('¡Sacales de encima al bondi! (los marcados)'); }
       if (rutaK >= ruta.length - 1.01) completar();
     } else if (t === 'jefe') {
+      if (jefeZ && jefeZ.vivo && G.distJ(jefeZ) > 48 && (stallT += dt) > 20) { stallT = 0; G.acercarJefe(jefeZ); } // el jefe quedó clavado lejos: vuelve a aparecer cerca
       if (jefeZ && !jefeZ.vivo && pT > 1) { jefeZ = null; G.limpiarHorda(true); P = { t: 'espera', txt: '' }; esperaT = 2.6; }
     } else if (t === 'espera') {
       if ((esperaT -= dt) <= 0) siguientePaso();

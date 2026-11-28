@@ -435,6 +435,10 @@ export const PESOS_ATUENDO = {
   corredor: { ...BASE, runner: 12, surfer: 4, abuela: 0, gaucho: 0.5, candombe: 1, pescador: 1, chofer: 1 },
   gateador: { ...BASE, runner: 0.5, gaucho: 0.5, candombe: 0.5 },
   escupidor: { ...BASE, abuela: 1, runner: 1 },
+  surfista: { surfer: 40, runner: 3 },
+  murguista: { murguero: 30, lisa: 4 },
+  hincha: { lisa: 10 },
+  cuidacoches: { lisa: 10, buzo: 4 },
   griton: { murguero: 30, abuela: 10, lisa: 8, buzo: 6, penarol: 12, nacional: 12, celeste: 4 },
   explosivo: { lisa: 5, montevideo: 2, buzo: 3 },          // torso teñido: el pulso naranja de la garrafa se tiene que ver
   tanque: { penarol: 26, nacional: 24, feriante: 10, chofer: 10, celeste: 6, lisa: 8, cuadros: 6, candombe: 4, gaucho: 4 }

@@ -49,7 +49,7 @@
     <div id="blindaje" class="barra"><svg><use href="#i-escudo"/></svg><div class="fondo"><div id="blindaje-rel"></div></div></div>
     <div id="vida" class="barra"><svg><use href="#i-corazon"/></svg><div class="fondo"><div id="vida-dano"></div><div id="vida-rel"></div></div><span id="vida-txt">100</span></div>
   </div>
-  <div id="arma-info"><div id="arma-nombre">Pistola</div><div id="balas"><span id="cargador">12</span><small id="reserva">/ ∞</small></div><div id="recarga-barra"><i></i></div></div>
+  <div id="arma-info"><div id="arma-nombre">Pistola</div><div id="balas"><span id="cargador">12</span><small id="reserva">/ ∞</small></div><div id="recarga-barra"><i></i></div><div id="lanz"></div></div>
   <div id="mira" class="fuego"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="hitmark"><i></i><i></i><i></i><i></i></div>
   <div id="indicadores"></div>
@@ -63,6 +63,7 @@
 <div id="tele"><i></i></div>
 <div id="vineta"></div>
 <div id="flash-dano"></div>
+<div id="sangre-pantalla"><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div id="tactil" class="oculto">
   <div id="joy-base"><div id="joy-palo"></div></div>
   <button id="b-fuego" aria-label="Tirar"><svg><use href="#i-fuego"/></svg></button>
@@ -70,6 +71,7 @@
   <button id="b-cambiar" aria-label="Cambiar arma"><svg><use href="#i-cambiar"/></svg></button>
   <button id="b-apuntar" aria-label="Apuntar"><svg><use href="#i-mira"/></svg></button>
   <button id="b-golpe" aria-label="Golpe rápido"><svg><use href="#i-golpe"/></svg></button>
+  <button id="b-lanzar" aria-label="Lanzar (mantener: cambiar)"><svg viewBox="0 0 16 24"><path d="M6 2h4v6l3 3v11H3V11l3-3z" fill="currentColor"/></svg></button>
 </div>
 <button id="b-pausa" class="oculto" aria-label="Pausa"><svg><use href="#i-pausa"/></svg></button>
 <div id="girar" class="oculto">Girá el celu para ver más rambla <button id="b-girar-ok">ok</button></div>
@@ -98,8 +100,9 @@
       <button id="b-armeria" class="sec">Armería</button>
     </div>
   </div>
+  <div id="diario"></div>
   <div id="record"></div>
-  <div class="pie">v9 · hecho a mano en Montevideo</div>
+  <div class="pie">v9.1 · hecho a mano en Montevideo</div>
 </div>
 
 <div id="armeria" class="pantalla oculto">
@@ -154,6 +157,7 @@
       <li><kbd>Mouse</kbd> mirar · <kbd>Clic</kbd> tirar o pegar</li>
       <li><kbd>Clic derecho</kbd> apuntar con la mira · con cuerpo a cuerpo, mantenelo para cargar un golpe pesado</li>
       <li><kbd>V</kbd> o <kbd>ruedita</kbd> (clic) golpe rápido / culatazo · <kbd>E</kbd> usar</li>
+      <li><kbd>G</kbd> lanzar molotov de grappa o petardos · <kbd>T</kbd> cambiar cuál · <kbd>B</kbd> poner valla</li>
       <li><kbd>R</kbd> recargar · <kbd>1</kbd>–<kbd>8</kbd>, <kbd>Q</kbd> o ruedita: cambiar arma</li>
       <li><kbd>Esc</kbd> o <kbd>P</kbd> pausa</li></ul></div>
     <div class="movil"><h3>En el celu</h3><ul>
@@ -259,6 +263,8 @@
       <button data-fps="60">60</button><button data-fps="120">120</button><button data-fps="144">144</button><button data-fps="240">240</button><button data-fps="0">Sin límite</button></div></div>
     <div class="fila"><label>Calidad</label><div class="opc">
       <button data-cal="baja">Baja</button><button data-cal="media">Media</button><button data-cal="alta">Alta</button></div></div>
+    <div class="fila"><label>Gore</label><div class="opc">
+      <button data-gore="normal">Normal</button><button data-gore="bestia">Bestia</button></div></div>
     <div class="fila"><label>Sensibilidad <span id="aj-sens-v"></span></label><input id="aj-sens" type="range" min="0.3" max="2.5" step="0.05"></div>
     <div class="fila"><label>Apuntar con la mira</label><div class="opc"><button data-ads="0">Mantener</button><button data-ads="1">Alternar</button></div></div>
     <div class="fila"><label>Volumen general</label><input id="aj-vol" type="range" min="0" max="1" step="0.05"></div>

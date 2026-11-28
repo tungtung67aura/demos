@@ -1,6 +1,6 @@
 // v9: mando (Gamepad API, mapeo estándar: Xbox, PlayStation, MFi en Safari de iPhone, genéricos).
 // Juego: stick izq. moverse (L3 corre), stick der. mirar, RT tirar, LT apuntar / cargar, RB golpe rápido, B alterna cuerpo a cuerpo,
-// X recargar, Y / LB cambiar arma, A interactuar, cruceta cambiar arma, Start pausa.
+// X recargar, Y cambiar arma, LB lanzar (molotov/petardos), cruceta ↑ cambia el lanzable, ↓ pone una valla, ←→ cambiar arma, A interactuar, Start pausa.
 // Menús: cruceta o stick izq. mueven el foco (navegación espacial sobre los botones visibles), A elige, B vuelve, LB/RB cambian de pestaña.
 export const BT = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SEL: 8, START: 9, LS: 10, RS: 11, ARR: 12, ABA: 13, IZQ: 14, DER: 15 };
 const NOM = {
@@ -84,7 +84,7 @@ export function crearMando(G) {
         if (rm > 0) { empuje = rm > 0.94 ? Math.min(1, empuje + dt * 2.2) : Math.max(0, empuje - dt * 4); const v = Math.pow(rm, 2.2) * (2.8 + empuje * 1.7); G.mirar(rx / rm * v * dt, ry / rm * v * dt, rm); }
         else { empuje = 0; G.mirar(0, 0, 0); }
         G.fuego(ahora[BT.RT]); G.apuntar(ahora[BT.LT]);
-        if (ap(BT.X)) G.recargar(); if (ap(BT.Y) || ap(BT.DER) || ap(BT.ABA)) G.cambiar(1); if (ap(BT.LB) || ap(BT.IZQ) || ap(BT.ARR)) G.cambiar(-1);
+        if (ap(BT.X)) G.recargar(); if (ap(BT.Y) || ap(BT.DER)) G.cambiar(1); if (ap(BT.ABA)) G.valla ? G.valla() : G.cambiar(1); if (ap(BT.IZQ)) G.cambiar(-1); if (ap(BT.LB)) G.lanzar && G.lanzar(); if (ap(BT.ARR)) G.cambiarLanz && G.cambiarLanz(); /* v9.1: LB lanza, cruceta arriba cambia el lanzable */
         if (ap(BT.RB)) G.golpe(); if (ap(BT.B)) G.alternarMelee(); if (ap(BT.A)) G.interactuar(); if (ap(BT.START) || ap(BT.SEL)) G.pausa();
       } else if (G.enMenu()) {
         let dir = ''; if (ahora[BT.ARR] || ly < -0.6) dir = 'arr'; else if (ahora[BT.ABA] || ly > 0.6) dir = 'aba'; else if (ahora[BT.IZQ] || lx < -0.6) dir = 'izq'; else if (ahora[BT.DER] || lx > 0.6) dir = 'der';

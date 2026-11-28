@@ -10,9 +10,10 @@ export const JEFES_INFO = {
   bengala: { nombre: 'El Bengala', epiteto: 'de la tribuna Amsterdam', tip: 'No pises el fuego. Cuando llama a la barra, cubrite la espalda' },
   lubolo: { nombre: 'El Lubolo Mayor', epiteto: 'primer tambor de la llamada', tip: 'Cada golpe del tambor larga una onda: metete en el hueco' },
   tablado: { nombre: 'Don Tablado', epiteto: 'director de murga', tip: 'Cuando abre los brazos, salí del cono. Si canta la retirada, viene el coro' },
+  cuidacoches: { nombre: 'El Cuidacoches', epiteto: 'naranjita de la rambla', tip: 'Esquivá los conos. Cuando marca la línea, salí de costado: si choca un auto, queda mareado' },
   cerro: { nombre: 'El Zombi del Cerro', epiteto: 'bajó de la Fortaleza', tip: 'Las piedras marcan dónde caen. Si levanta la pata, alejate' }
 };
-export const ORDEN_JEFES = ['anzuelo', 'patovica', 'garrafero', 'bengala', 'lubolo', 'tablado', 'cerro'];
+export const ORDEN_JEFES = ['anzuelo', 'cuidacoches', 'patovica', 'garrafero', 'bengala', 'lubolo', 'tablado', 'cerro'];
 
 const aditivo = (color, op = 0.6) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6 });
 
@@ -68,7 +69,7 @@ export function crearJefesFx(scene) {
   const fx = {
     onda(x, y, z, huecos, vel, rMax, dano, ancho = 0.5, color = 0xff5a20) {
       const o = ondas.find(w => !w.vivo) || ondas[0];
-      o.vivo = true; o.r = 0.6; o.v = vel; o.rMax = rMax; o.x = x; o.y = y; o.z = z; o.dano = dano; o.pego = false; o.ancho = ancho;
+      o.vivo = true; o.r = 0.6; o.v = vel; o.rMax = rMax; o.x = x; o.y = y; o.z = z; o.dano = dano; o.pego = false; o.ancho = ancho; o.murga = false;
       o.h[0] = huecos[0] ?? 9; o.h[1] = huecos[1] ?? 9; o.h[2] = huecos[2] ?? 9;
       const u = o.m.material.uniforms; u.huecos.value.set(o.h[0], o.h[1], o.h[2]); u.ancho.value = ancho; u.color.value.setHex(color);
       o.m.position.set(x, y + 0.12, z); o.m.visible = true; return o;
@@ -85,7 +86,7 @@ export function crearJefesFx(scene) {
     },
     fuego(x, y, z, r, t, dano, deJugador = false) {
       let f = fuegos.find(w => w.t <= 0); if (!f) { f = fuegos[0]; for (const w of fuegos) if (w.t < f.t) f = w; }
-      f.t = t; f.x = x; f.y = y; f.z = z; f.r = r; f.dano = dano; f.deJugador = deJugador; f.eT = 0;
+      f.t = t; f.x = x; f.y = y; f.z = z; f.r = r; f.dano = dano; f.deJugador = deJugador; f.eT = 0; f.arma = null;
       f.m.position.set(x, y + 0.07, z); f.m.scale.set(r, 1, r); f.m.visible = true; return f;
     },
     get fuegos() { return fuegos; },

@@ -163,8 +163,9 @@ function crearRambla(scene) {
         cerca.sort((a, b) => a[0] - b[0]);
         luces.forEach((l, j) => { const f = cerca[j]; if (f) l.position.copy(f[1]); l.visible = true; l.intensity = f ? 38 : 0; });
       }
+      const ap = 1 - CLIMA.oscuro; for (let j = 0; j < 3; j++) luces[j].intensity = cerca[j] ? 38 * ap : 0; halos.material.opacity = 0.75 * ap; charcos.material.opacity = 0.5 * ap; charcos.visible = ap > 0.02; cabezas.material.emissiveIntensity = (cabezas.material.userData.ei ??= cabezas.material.emissiveIntensity) * (0.08 + 0.92 * ap); /* v9.1: apagón */
       if (espuma) espuma.material.opacity = 0.16 + 0.12 * Math.sin(t * 1.1);
-      luces[3].intensity = cerca[3] ? (Math.sin(t * 17) > -0.3 || Math.sin(t * 2.1) > 0 ? 38 : 10) : 0; // uno que titila
+      luces[3].intensity = cerca[3] ? (Math.sin(t * 17) > -0.3 || Math.sin(t * 2.1) > 0 ? 38 : 10) * ap : 0; // uno que titila
     }
   };
 }
@@ -223,7 +224,7 @@ function crearEdificios(scene) {
   const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(luzP, 3));
   const luces = new THREE.Points(gl, new THREE.PointsMaterial({ map: brilloTex('rgba(255,40,30,1)'), size: 7, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   scene.add(luces);
-  return { update(t) { luces.material.opacity = Math.sin(t * 2.2) > 0.2 ? 1 : 0.12; } };
+  return { update(t) { luces.material.opacity = Math.sin(t * 2.2) > 0.2 ? 1 : 0.12; mat.emissiveIntensity = 1.3 * (1 - CLIMA.oscuro * 0.92); } };
 }
 
 function crearCerro(scene) {
@@ -411,6 +412,8 @@ function crearPuerto(scene) {
   };
 }
 
+// v9.1: estado del clima de la oleada (apagón oscurece faroles/ventanas/ambiente; flash = relámpago)
+export const CLIMA = { oscuro: 0, flash: 0 };
 export function crearMundo(scene, movil) {
   const NOCHE = new THREE.Color(0x0e1834), ALBA = new THREE.Color(0xf6a26b);
   scene.background = NOCHE.clone();
@@ -474,9 +477,9 @@ export function crearMundo(scene, movil) {
       }
       scene.background.copy(NOCHE).lerp(ALBA, alba); scene.fog.color.copy(FOG_N).lerp(ALBA, alba);
       estrellas.material.opacity = 1 - alba;
-      ambiente.intensity = 1.5 + alba * 1.2; luzLuna.color.setHSL(0.62 - alba * 0.55, 0.6, 0.8);
-      luzLuna.intensity = 1.7 + alba * 1.2; luna.position.y = 380 - alba * 300; halo.position.copy(luna.position);
-      renderer.toneMappingExposure = 1.25 + alba * 0.2;
+      const os = 1 - CLIMA.oscuro * 0.8; ambiente.intensity = (1.5 + alba * 1.2) * os + CLIMA.flash * 5; luzLuna.color.setHSL(0.62 - alba * 0.55, 0.6, 0.8);
+      luzLuna.intensity = (1.7 + alba * 1.2) * os + CLIMA.flash * 4; luna.position.y = 380 - alba * 300; halo.position.copy(luna.position);
+      renderer.toneMappingExposure = (1.25 + alba * 0.2) * (1 - CLIMA.oscuro * 0.3);
     }
   };
 }

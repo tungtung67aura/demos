@@ -7,7 +7,7 @@ import { ARTE_DET, ARTE_FLAGS, instalarArte, vestirZombi } from './zombis-arte.j
 const PIEL = [0x7f9a68, 0x8ea37a, 0x9aa486, 0x6f8a70, 0xa9ab90, 0x8a9a5a, 0xb0a890, 0x7a8e90];
 const REMERA = [0x8a2e2e, 0x2e4a80, 0x6a6a4a, 0x9a7a50, 0x3a6a4a, 0x7a3a7a, 0xa8a8a8, 0x7ab8e8, 0xd8b040, 0xd0d0c8, 0x4a4a4a, 0xc85a28];
 const PANT = [0x26304a, 0x4a3a24, 0x2e2e2e, 0x34507a, 0x5a5040];
-const OJO = { normal: 0xffe14a, corredor: 0xff3020, gateador: 0xfff0a0, escupidor: 0x80ff40, explosivo: 0xff7a10, tanque: 0xff8a00, griton: 0xd8f4ff, patovica: 0xff1010, cerro: 0xff2a00, anzuelo: 0x60e0ff, garrafero: 0xff8a10, bengala: 0xff2020, lubolo: 0xffd040, tablado: 0xff40c0 };
+const OJO = { murguista: 0xd060ff, surfista: 0x40f0ff, hincha: 0xffe14a, cuidacoches: 0xff7a10, normal: 0xffe14a, corredor: 0xff3020, gateador: 0xfff0a0, escupidor: 0x80ff40, explosivo: 0xff7a10, tanque: 0xff8a00, griton: 0xd8f4ff, patovica: 0xff1010, cerro: 0xff2a00, anzuelo: 0x60e0ff, garrafero: 0xff8a10, bengala: 0xff2020, lubolo: 0xffd040, tablado: 0xff40c0 };
 
 // hit: esferas de impacto [altura, radio, adelanto] en unidades del modelo (se multiplican por la escala)
 const HIT_PARADO = [[1.74, 0.24, 0.04], [1.2, 0.38, 0], [0.5, 0.3, 0]];
@@ -28,6 +28,11 @@ export const TIPOS = {
   garrafero: { nombre: 'El Garrafero', vida: 2900, vel: 1.15, escala: 2.1, dano: 24, puntos: 3500, alcance: 2.4, prep: 0.75, hit: HIT_PARADO, jefe: true },
   bengala: { nombre: 'El Bengala', vida: 3400, vel: 1.55, escala: 2.05, dano: 24, puntos: 4000, alcance: 2.3, prep: 0.6, hit: HIT_PARADO, jefe: true },
   lubolo: { nombre: 'El Lubolo Mayor', vida: 4400, vel: 1.1, escala: 2.35, dano: 26, puntos: 5000, alcance: 2.6, prep: 0.7, hit: HIT_PARADO, jefe: true },
+  // v9.1: tipos nuevos
+  murguista: { nombre: 'Murguista', vida: 85, vel: 1.45, escala: 1, dano: 8, puntos: 190, alcance: 1.25, prep: 0.5, hit: HIT_PARADO },
+  surfista: { nombre: 'Surfista de la Brava', vida: 42, vel: 4.5, escala: 0.96, dano: 8, puntos: 170, alcance: 1.2, prep: 0.28, hit: HIT_PARADO },
+  hincha: { nombre: 'Hincha', vida: 62, vel: 1.95, escala: 1, dano: 8, puntos: 120, alcance: 1.25, prep: 0.42, hit: HIT_PARADO },
+  cuidacoches: { nombre: 'El Cuidacoches', vida: 2600, vel: 1.3, escala: 2.05, dano: 22, puntos: 3200, alcance: 2.3, prep: 0.7, hit: HIT_PARADO, jefe: true },
   tablado: { nombre: 'Don Tablado', vida: 5600, vel: 1.2, escala: 2.5, dano: 28, puntos: 6500, alcance: 2.8, prep: 0.75, hit: HIT_PARADO, jefe: true }
 };
 
@@ -151,13 +156,34 @@ const DET = [
   // el Gritón: ondas de sonido al gritar (se dibujan aparte, aditivas)
   ['onda', 'cabeza', [0, 0.05, 0.22], [1, 1, 1], [0, 0, 0], 'onda', null, 'c'],
   ['onda', 'cabeza', [0, 0.05, 0.22], [1, 1, 1], [0, 0, 0], 'onda', null, 'c'],
+  // ===== v9.1: gore que queda en el cuerpo: muñones, heridas abiertas, ojo colgando, ropa en jirones (todo se dibuja solo si la bandera está prendida) =====
+  ...[0, 1].flatMap(j => [
+    ['esfera', 'hombro' + j, [0, -0.02, 0], [0.15, 0.11, 0.15], [0, 0, 0], 'sangre', 'munB' + j, null],
+    ['cilindro', 'hombro' + j, [0, -0.06, 0], [0.05, 0.07, 0.05], [0, 0, 0], 'hueso', 'munB' + j, null],
+    ['esfera', 'cadera' + j, [0, -0.07, 0], [0.2, 0.13, 0.2], [0, 0, 0], 'sangre', 'munP' + j, null],
+    ['cilindro', 'cadera' + j, [0, -0.1, 0], [0.065, 0.08, 0.065], [0, 0, 0], 'hueso', 'munP' + j, null],
+    ['esfera', 'cadera' + j, [(j ? -1 : 1) * 0.01, -0.34, 0.075], [0.13, 0.16, 0.05], [0.1, 0, 0.2], 'sangre', 'hP' + j, 'p' + j],
+    ['cilindro', 'cadera' + j, [(j ? -1 : 1) * 0.01, -0.34, 0.1], [0.025, 0.1, 0.025], [0, 0, 1.0], 'hueso', 'hP' + j, 'p' + j],
+    ['esfera', 'brazo' + j, [0, -0.26, 0.04], [0.1, 0.13, 0.06], [0, 0, 0.1], 'sangre', 'hB' + j, 'b' + j]
+  ]),
+  ['esfera', 'cuerpo', [0, 0.745, 0], [0.22, 0.1, 0.22], [0, 0, 0], 'sangre', 'munC', null],
+  ['cilindro', 'cuerpo', [0, 0.8, 0], [0.055, 0.08, 0.055], [0, 0, 0], 'hueso', 'munC', null],
+  ['esfera', 'torso', [0.06, 0.1, 0.145], [0.17, 0.13, 0.05], [0, 0, 0.3], 'sangre', 'hT1', null],
+  ...[0, 1, 2].map(i => ['cilindro', 'torso', [0.02 + i * 0.045, 0.14 - i * 0.045, 0.158], [0.014, 0.1, 0.014], [0, 0, 1.15 + i * 0.1], 'hueso', 'hT1', null]),
+  ['esfera', 'torso', [-0.09, -0.05, 0.146], [0.14, 0.11, 0.045], [0, 0, -0.5], 'sangre', 'hT2', null],
+  ['esfera', 'torso', [-0.04, -0.09, 0.168], [0.1, 0.07, 0.06], [0, 0, 0.4], 'tripa', 'hT2', null],
+  ['esfera', 'torso', [0.05, 0.0, -0.148], [0.18, 0.14, 0.05], [0, 0, 0.2], 'sangre', 'hT3', null],
+  ['esfera', 'cab', [0.075, -0.045, 0.125], [0.055, 0.055, 0.055], [0, 0, 0], 'blanco', 'ojoCol', 'c'],
+  ['cilindro', 'cab', [0.075, -0.075, 0.12], [0.012, 0.07, 0.012], [0, 0, 0], 'sangre', 'ojoCol', 'c'],
+  ...[-0.14, -0.045, 0.05, 0.14].map((x, i) => ['caja', 'cadera', [x, -0.17 - (i % 2) * 0.03, 0.14], [0.07, 0.15 + (i % 2) * 0.05, 0.012], [0.12, 0, (i - 1.5) * 0.14], 'jiron2', 'faldon', null]),
   ...ARTE_DET
 ];
+const GORE_FLAGS = ['munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 const DET_N = {}; for (const r of DET) DET_N[r[0]] = (DET_N[r[0]] || 0) + 1;
-const FLAGS = ['pena', 'nac', 'cinto', 'gorra', 'barba', 'lentes', 'bufanda', 'cadena', 'mochila', 'termo', 'costillas', 'tajo', 'venda', 'chaleco', 'traje', 'corbata', 'rocas', 'garrafa', 'bultos', 'pesca', 'garrafas', 'garrafaMano', 'barra', 'bengala2', 'tambor', 'murga', ...ARTE_FLAGS];
+const FLAGS = ['pena', 'nac', 'cinto', 'gorra', 'barba', 'lentes', 'bufanda', 'cadena', 'mochila', 'termo', 'costillas', 'tajo', 'venda', 'chaleco', 'traje', 'corbata', 'rocas', 'garrafa', 'bultos', 'pesca', 'garrafas', 'garrafaMano', 'barra', 'bengala2', 'tambor', 'murga', ...ARTE_FLAGS, 'munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 
 const PARTES = {
-  torso: { geo: ao(cap(0.19, 0.3, 3, 10).scale(1.25, 1, 0.78), 0.5), n: 1 },
+  torso: { geo: ao(cap(0.19, 0.3, 4, 12).scale(1.25, 1, 0.78), 0.5), n: 1 },
   cadera: { geo: ao(cap(0.13, 0.16, 2, 8).rotateZ(Math.PI / 2).scale(1, 1, 0.9), 0.6), n: 1 },
   jiron: { geo: ao(new THREE.BoxGeometry(0.11, 0.16, 0.025).translate(0, -0.08, 0), 0.5), n: 3 },
   mancha: { geo: new THREE.CircleGeometry(0.5, 7), n: 2, basic: false },
@@ -167,9 +193,9 @@ const PARTES = {
   pelo: { geo: ao(new THREE.SphereGeometry(0.165, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(1, 1.1, 1.08), 0.7), n: 1 },
   ojo: { geo: new THREE.SphereGeometry(0.03, 6, 4), n: 2, basic: true },
   manga: { geo: ao(cap(0.082, 0.12, 2, 8).translate(0, -0.11, 0), 0.6), n: 2 },
-  brazo: { geo: ao(cap(0.058, 0.46, 2, 7).translate(0, -0.29, 0), 0.65), n: 2 },
+  brazo: { geo: ao(cap(0.058, 0.46, 3, 8).translate(0, -0.29, 0), 0.65), n: 2 },
   mano: { geo: ao(new THREE.SphereGeometry(0.065, 7, 5).scale(0.9, 1.2, 0.7), 0.6), n: 2 },
-  pierna: { geo: ao(cap(0.088, 0.58, 2, 8).translate(0, -0.38, 0), 0.45), n: 2 },
+  pierna: { geo: ao(cap(0.088, 0.58, 2, 9).translate(0, -0.38, 0), 0.45), n: 2 },
   zapato: { geo: ao(new THREE.BoxGeometry(0.13, 0.09, 0.25).translate(0, 0, 0.04), 0.6), n: 2 },
   // piezas de detalle (ver DET): geometrías unitarias que se escalan con el hueso al que están pegadas
   caja: { geo: ao(new THREE.BoxGeometry(1, 1, 1), 0.82, 0.05), n: DET_N.caja },
@@ -238,7 +264,7 @@ export class Horda {
     this.brillo.frustumCulled = false; scene.add(this.brillo);
     this.rojo = new THREE.Color(1.2, 0.25, 0.2); this.naranja = new THREE.Color(1.6, 0.5, 0.1); this.cero = new THREE.Matrix4().makeScale(0, 0, 0);
     const H = x => new THREE.Color(x);
-    this.K = { hueso: H(0xcfc8b0), tajo: H(0x4a0a0a), venda: H(0xc8c0a4), negro: H(0x101012), blanco: H(0xd8d8d0), oro: H(0xc8a030), metal: H(0x9aa0a8), cuero: H(0x2a1c12), piedra: H(0x5a6458), traje: H(0x0e0e14), plata: H(0xcfd4da), naranja: H(0xd2621a), amarillo: H(0xe8c020), cana: H(0x3a3020), madera: H(0x6a4020), lonja: H(0xe6d6a8), rojo: H(0xff3018).multiplyScalar(1.6) };
+    this.K = { tripa: H(0x9a4a58), jiron2: H(0x3c3630), hueso: H(0xcfc8b0), tajo: H(0x4a0a0a), venda: H(0xc8c0a4), negro: H(0x101012), blanco: H(0xd8d8d0), oro: H(0xc8a030), metal: H(0x9aa0a8), cuero: H(0x2a1c12), piedra: H(0x5a6458), traje: H(0x0e0e14), plata: H(0xcfd4da), naranja: H(0xd2621a), amarillo: H(0xe8c020), cana: H(0x3a3020), madera: H(0x6a4020), lonja: H(0xe6d6a8), rojo: H(0xff3018).multiplyScalar(1.6) };
     this.cOnda = H(0x9fe6ff); this._tmp = new THREE.Color();
     this.v = new THREE.Vector3(); this.cnt = {}; for (const k in this.meshes) this.cnt[k] = 0;
     instalarArte(this);
@@ -261,7 +287,7 @@ export class Horda {
       for (let j = 0; j < 2; j++) {
         if (z.sinBrazo[j]) { nada('manga'); nada('brazo'); nada('mano'); }
         else { put('manga', z.mangas[j], rem); put('brazo', z.brazos[j], piel); put('mano', z.manos[j], piel); }
-        if (z.tipo === 'gateador') { nada('pierna'); nada('zapato'); }
+        if (z.tipo === 'gateador' || z.sinPierna[j]) { nada('pierna'); nada('zapato'); }
         else { put('pierna', z.piernas[j], z.cPant); put('zapato', z.zapatos[j], z.cZapato); }
       }
       if (z.sinCabeza) { nada('cabeza'); nada('mandibula'); nada('boca'); nada('pelo'); nada('ojo'); nada('ojo'); }
@@ -282,8 +308,8 @@ export class Horda {
       for (let j = 0; j < D.length; j++) {
         const d = D[j];
         if (d.f && !F[d.f]) continue;
-        const l = d.l; if (l !== null && ((l === 'c' && z.sinCabeza) || (l === 'b0' && z.sinBrazo[0]) || (l === 'b1' && z.sinBrazo[1]))) continue;
-        if (d.k === 'onda') { const e = d.n.scale.x; if (z.tipo === 'griton' && z.vivo && e > 0.05) { put('onda', d.n, this._tmp.copy(this.cOnda).multiplyScalar(Math.max(0, 1.3 - e * 0.45))); } continue; }
+        const l = d.l; if (l !== null && ((l === 'c' && z.sinCabeza) || (l === 'b0' && z.sinBrazo[0]) || (l === 'b1' && z.sinBrazo[1]) || (l === 'p0' && z.sinPierna[0]) || (l === 'p1' && z.sinPierna[1]))) continue;
+        if (d.k === 'onda') { const e = d.n.scale.x; if ((z.tipo === 'griton' || z.tipo === 'murguista') && z.vivo && e > 0.05) { put('onda', d.n, this._tmp.copy(this.cOnda).multiplyScalar(Math.max(0, 1.3 - e * 0.45))); } continue; }
         const c = d.c;
         put(d.k, d.n, c === 'acc1' ? z.cAcc1 : c === 'acc2' ? z.cAcc2 : c === 'piel' ? piel : c === 'pelo' ? z.cPelo : c === 'sangre' ? z.cSangre : K[c]);
       }
@@ -311,14 +337,14 @@ export function crearZombi() {
   const mangas = hombros.map(h => o(h)), brazos = hombros.map(h => o(h)), manos = hombros.map(h => o(h, 0, -0.62));
   const caderas = [-1, 1].map(s => o(g, s * 0.11, 0.86));
   const piernas = caderas.map(c => o(c)), zapatos = caderas.map(c => o(c, 0, -0.81, 0.0));
-  const padres = { cuerpo, torso, cadera, cabeza, cab, hombro0: hombros[0], hombro1: hombros[1], brazo0: brazos[0], brazo1: brazos[1], mano0: manos[0], mano1: manos[1] };
+  const padres = { cuerpo, torso, cadera, cabeza, cab, hombro0: hombros[0], hombro1: hombros[1], brazo0: brazos[0], brazo1: brazos[1], mano0: manos[0], mano1: manos[1], cadera0: caderas[0], cadera1: caderas[1] };
   const det = DET.map(([k, p, pos, esc, rot, c, f, l]) => { const n = o(padres[p], pos[0], pos[1], pos[2]); n.scale.set(esc[0], esc[1], esc[2]); n.rotation.set(rot[0], rot[1], rot[2]); return { k, n, c, f, l }; });
   const ondas = det.filter(d => d.k === 'onda').map(d => d.n);
   const f = {}; for (const k of FLAGS) f[k] = false;
   return { det, ondas, f, cAcc1: new THREE.Color(), cAcc2: new THREE.Color(), g, cuerpo, torso, cadera, jirones, manchas, cabeza, cab, pelo, ojos, boca, mandibula, hombros, mangas, brazos, manos, caderas, piernas, zapatos,
     kb: new THREE.Vector3(), ultPts: new Float32Array(27), rag: null, snapDir: new THREE.Vector2(),
     cPiel: new THREE.Color(), cRemera: new THREE.Color(), cPant: new THREE.Color(), cOjo: new THREE.Color(), cOjoBrillo: new THREE.Color(), cPelo: new THREE.Color(),
-    cZapato: new THREE.Color(0x1a1714), cTmp: new THREE.Color(), sinBrazo: [false, false], cSangre: new THREE.Color(0x6a0808), cRasgon: new THREE.Color(), cBoca: new THREE.Color(0x200404), cMuerto: new THREE.Color(0x111111) };
+    cZapato: new THREE.Color(0x1a1714), cTmp: new THREE.Color(), sinBrazo: [false, false], sinPierna: [false, false], cSangre: new THREE.Color(0x6a0808), cRasgon: new THREE.Color(), cBoca: new THREE.Color(0x200404), cMuerto: new THREE.Color(0x111111) };
 }
 
 const elegir = a => a[Math.floor(Math.random() * a.length)];
@@ -331,7 +357,7 @@ export function prepararZombi(z, tipo) {
   z.snap = 0; z.tamb = 0; z.tambLado = 0; z.tropiezo = 0; z.tropLado = 0; z.rengo = 0; z.danoPiernas = 0; z.rastro = 0; z.parte = 1;
   z.hombros[0].rotation.set(0, 0, 0); z.hombros[1].rotation.set(0, 0, 0); z.caderas[0].rotation.set(0, 0, 0); z.caderas[1].rotation.set(0, 0, 0);
   z.mandibula.rotation.set(0, 0, 0);
-  z.sinBrazo[0] = z.sinBrazo[1] = false; z.flanco = (Math.random() * 2 - 1); z.slot = (slotZ = (slotZ + 2.39996) % 6.2832); z.slotOk = false; z.orbita = false; z.orbT = 0; z.alerta = 0; z.quemaT = 0; z.quemaD = 0; z.decT = Math.random() * 0.1; z.dirX = undefined; z.modV = 1; z.rugidoT = 8; z.piedraT = 5; z.explotado = false; z.rodeo = 1; z.rodeoT = 0; z.chequeoT = 2; z.distPrev = 1e9; z.trancado = 0; z.accion = ''; z.cargaT = 0;
+  z.sinBrazo[0] = z.sinBrazo[1] = false; z.sinPierna[0] = z.sinPierna[1] = false; for (const k of GORE_FLAGS) z.f[k] = false; z.cortaCD = 0; z.encorva = Math.random() * 0.3; z.ladeo = (Math.random() - 0.5) * 0.5; z.postura = Math.random() < 0.18 ? 1 : Math.random() < 0.3 ? 2 : 0; z.faldonOk = Math.random() < 0.55; z.flanco = (Math.random() * 2 - 1); z.slot = (slotZ = (slotZ + 2.39996) % 6.2832); z.slotOk = false; z.orbita = false; z.orbT = 0; z.alerta = 0; z.quemaT = 0; z.quemaD = 0; z.decT = Math.random() * 0.1; z.dirX = undefined; z.modV = 1; z.rugidoT = 8; z.piedraT = 5; z.explotado = false; z.rodeo = 1; z.rodeoT = 0; z.chequeoT = 2; z.distPrev = 1e9; z.trancado = 0; z.accion = ''; z.cargaT = 0;
   z.g.rotation.set(0, 0, 0); z.cuerpo.rotation.set(0, 0, 0); z.cabeza.rotation.set(0, 0, 0); z.cuerpo.position.set(0, 0.86, 0);
   z.torso.scale.set(1, 1, 1); z.cab.scale.set(1, 1, 1); z.cadera.position.set(0, 0.9, 0); z.cadera.rotation.set(0, 0, 0);
   z.cPiel.setHex(elegir(PIEL)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08);
@@ -350,6 +376,9 @@ export function prepararZombi(z, tipo) {
   if (tipo === 'bengala') { z.cPiel.setHex(0xb0b48a); z.cRemera.setHex(0xe0b818); z.cPant.setHex(0x161618); z.cZapato.setHex(0xd8d8d8); z.torso.scale.set(1.12, 1.05, 1.0); }
   if (tipo === 'lubolo') { z.cPiel.setHex(0x6a5038); z.cRemera.setHex(0x6a5038); z.cPant.setHex(0xe8e8e0); z.cPelo.setHex(0x0a0806); z.torso.scale.set(1.3, 1.08, 1.12); }
   if (tipo === 'tablado') { z.cPiel.setHex(0xe8e4dc); z.cRemera.setHex(0x8a1a8a); z.cPant.setHex(0x2a1a6a); z.cPelo.setHex(0x0a0a0a); z.torso.scale.set(1.0, 1.12, 0.95); z.cOjo.setHex(0xff40c0).multiplyScalar(1.3); }
+  if (tipo === 'surfista') { z.cPiel.setHex(0xa89a70); z.cRemera.setHex(0x14181c); z.cPant.setHex(0x14181c); z.cPelo.setHex(0xd8b860); z.pelo.scale.setScalar(1); }
+  if (tipo === 'murguista') { z.cPiel.setHex(0xd8d4c8); z.cRemera.setHex(elegir([0x6a1a8a, 0x1a6a8a, 0x8a1a3a])); z.cPant.setHex(0x1a1a3a); }
+  if (tipo === 'cuidacoches') { z.cPiel.setHex(0xa8a87a); z.cRemera.setHex(0x5a5a60); z.cPant.setHex(0x2a3040); z.torso.scale.set(1.15, 1.05, 1.1); }
   if (tipo === 'cerro') { z.cPiel.setHex(0x9ab878); z.cRemera.setHex(0x7a5a3a); z.cPant.setHex(0x4a4030); z.cPelo.setHex(0x203018); z.torso.scale.set(1.2, 1.1, 1.15); }
   // ropa rota: jirones de largo distinto, algunos arrancados
   z.jirones.forEach(j => { j.scale.set(0.7 + Math.random() * 0.8, Math.random() < 0.2 ? 0.001 : 0.6 + Math.random() * 1.2, 1); j.rotation.z = (Math.random() - .5) * 0.5; });
@@ -386,13 +415,18 @@ export function prepararZombi(z, tipo) {
     if (tipo === 'garrafero') { F.garrafas = true; F.garrafaMano = true; F.gorra = true; F.cinto = true; F.tajo = true; z.cAcc1.setHex(0x1a3a6a); z.pelo.scale.setScalar(0.001); }
     if (tipo === 'bengala') { F.barra = true; F.pena = true; F.tajo = true; F.costillas = r() < 0.5; z.cAcc1.setHex(0x121212); z.cAcc2.setHex(0x1a1a1a); z.pelo.scale.setScalar(0.001); }
     if (tipo === 'lubolo') { F.tambor = true; F.tajo = true; F.costillas = true; z.cAcc1.setHex(0x2a6ad0); z.cAcc2.setHex(0xe8e8e8); }
+    if (tipo === 'murguista') { F.murga = true; F.tambor = true; F.tajo = r() < 0.6; z.cAcc1.setHex(elegir([0xf0c020, 0x30c0a0, 0xe04080])); z.cAcc2.setHex(elegir([0x1a8a9a, 0x8a1a8a, 0x2a2a8a])); z.pelo.scale.setScalar(0.001); }
+    if (tipo === 'surfista') { F.lentes = r() < 0.4; F.tajo = r() < 0.5; F.costillas = r() < 0.3; z.cAcc1.setHex(0x20b0c0); z.cAcc2.setHex(0x14181c); }
+    if (tipo === 'hincha') { const pe = z.hinchaDe !== 'nac'; F.pena = pe; F.nac = !pe; z.cRemera.setHex(pe ? 0xe0b818 : 0xe6e6ea); z.cRasgon.copy(z.cRemera).multiplyScalar(0.45); z.cAcc1.setHex(pe ? 0x121212 : 0x1a3a9a); F.bufanda = true; F.tajo = r() < 0.6; F.cinto = r() < 0.4; F.barra = pe && !!z.lider; F.gorra = !F.barra && r() < 0.3; if (F.gorra || F.barra) z.pelo.scale.setScalar(0.001); }
+    if (tipo === 'cuidacoches') { F.chaleco = true; F.gorra = true; F.cinto = true; F.tajo = true; F.barba = true; z.cAcc1.setHex(0x2a2a2a); z.cAcc2.setHex(0xff7a10); z.pelo.scale.setScalar(0.001); }
     if (tipo === 'tablado') { F.murga = true; F.tajo = true; z.cAcc1.setHex(0xf0c020); z.cAcc2.setHex(0x1a8a9a); z.pelo.scale.setScalar(0.001); }
   }
   const mangaLarga = Math.random() < 0.4;
   z.mangas.forEach(m => m.scale.set(1, mangaLarga ? 2.4 : 1, 1));
   z.esc = T.escala * (T.jefe ? 1 : 0.92 + Math.random() * 0.16);
   if (tipo === 'corredor') z.g.scale.set(z.esc * 0.85, z.esc, z.esc * 0.85);
-  else if (tipo === 'tanque' || tipo === 'patovica' || tipo === 'garrafero') z.g.scale.set(z.esc * 1.12, z.esc, z.esc * 1.05);
+  else if (tipo === 'surfista') z.g.scale.set(z.esc * 0.9, z.esc * 1.02, z.esc * 0.9);
+  else if (tipo === 'tanque' || tipo === 'patovica' || tipo === 'garrafero' || tipo === 'cuidacoches') z.g.scale.set(z.esc * 1.12, z.esc, z.esc * 1.05);
   else if (tipo === 'lubolo') z.g.scale.set(z.esc * 1.1, z.esc, z.esc * 1.08);
   else if (tipo === 'tablado') z.g.scale.set(z.esc * 0.9, z.esc * 1.04, z.esc * 0.9);
   else z.g.scale.setScalar(z.esc);
@@ -432,7 +466,10 @@ export function animarZombi(z, dt, mov, t) {
     } else {
       B[0].rotation.x = -1.4 + c * 0.15; B[1].rotation.x = -1.3 - c * 0.15; B[0].rotation.z = -0.08; B[1].rotation.z = 0.08;
       z.cuerpo.rotation.z = c * 0.13 + z.fatiga * 0.06; z.cuerpo.rotation.x = 0.14 + Math.abs(s) * 0.05;
-      z.cabeza.rotation.z = Math.sin(z.fase * 0.3) * 0.35; z.cabeza.rotation.x = 0.1;
+      z.cabeza.rotation.z = Math.sin(z.fase * 0.3) * 0.35 + z.ladeo; z.cabeza.rotation.x = 0.1;
+      z.cuerpo.rotation.x += z.encorva; // postura: cada uno camina distinto
+      if (z.postura === 1) { B[0].rotation.x = -0.35 + c * 0.2; B[1].rotation.x = -0.25 - c * 0.2; z.cabeza.rotation.x = 0.35; } // brazos colgando, cabeza caída
+      else if (z.postura === 2) { B[1].rotation.x = -2.2 + c * 0.2; B[0].rotation.x = -0.6; z.cuerpo.rotation.z += 0.08; } // un brazo estirado, el otro suelto
     }
     z.cuerpo.position.y = 0.86 + Math.abs(s) * 0.04;
   }
@@ -445,13 +482,15 @@ export function animarZombi(z, dt, mov, t) {
     else if (tipo === 'griton') { z.cuerpo.rotation.x = -0.3 * k; z.cabeza.rotation.x = -0.7 * k; z.mandibula.rotation.x = 1.0; B[0].rotation.x = B[1].rotation.x = -0.9 * k; B[0].rotation.z = 0.8 * k; B[1].rotation.z = -0.8 * k; }
     else if (tipo === 'explosivo') { z.torso.scale.set(1.45 + k * 0.35, 1.15 + k * 0.15, 1.6 + k * 0.35); }
     else if (z.accion === 'lance') { B[1].rotation.x = -2.9 * Math.min(1, k * 1.6); B[1].rotation.z = 0.2; z.cuerpo.rotation.x = -0.25 * k; z.cuerpo.rotation.y = -0.4 * k; }
-    else if (z.accion === 'tirar' || z.accion === 'tirar3') { B[1].rotation.x = -3.0 * Math.min(1, k * 1.5); B[1].rotation.z = 0.35; z.cuerpo.rotation.x = -0.3 * k; z.cuerpo.rotation.y = -0.5 * k; B[0].rotation.x = -1.2; }
+    else if (z.accion === 'tirar' || z.accion === 'tirar3' || z.accion === 'conos') { B[1].rotation.x = -3.0 * Math.min(1, k * 1.5); B[1].rotation.z = 0.35; z.cuerpo.rotation.x = -0.3 * k; z.cuerpo.rotation.y = -0.5 * k; B[0].rotation.x = -1.2; }
     else if (z.accion === 'tambor') { B[1].rotation.x = -2.8 * k; B[0].rotation.x = -1.0 - 1.4 * k; z.cuerpo.rotation.x = -0.2 * k; z.cabeza.rotation.x = -0.4 * k; z.mandibula.rotation.x = 0.6; }
+    else if (z.accion === 'tabla') { z.cuerpo.rotation.x = 0.75 * k; z.cabeza.rotation.x = -0.5 * k; B[0].rotation.x = 0.4; B[1].rotation.x = 0.4; B[0].rotation.z = -0.9 * k; B[1].rotation.z = 0.9 * k; }
+    else if (z.accion === 'silbato') { B[1].rotation.x = -2.6 * k; B[1].rotation.z = 0.5; z.cabeza.rotation.x = -0.3 * k; z.mandibula.rotation.x = 0.2; B[0].rotation.x = -1.6; B[0].rotation.z = -1.1 * k; }
     else if (z.accion === 'saludo') { B[0].rotation.x = B[1].rotation.x = -1.5; B[0].rotation.z = -1.3 * k; B[1].rotation.z = 1.3 * k; z.cuerpo.rotation.x = -0.25 * k; z.cabeza.rotation.x = -0.5 * k; z.mandibula.rotation.x = 0.9; }
-    else if (z.accion === 'llamar' || z.accion === 'carga') { B[0].rotation.x = B[1].rotation.x = -3.0 * k; B[0].rotation.z = -0.4; B[1].rotation.z = 0.4; z.cabeza.rotation.x = -0.6 * k; z.mandibula.rotation.x = 1.0; }
+    else if (z.accion === 'llamar' || z.accion === 'carga' || z.accion === 'cargaC') { B[0].rotation.x = B[1].rotation.x = -3.0 * k; B[0].rotation.z = -0.4; B[1].rotation.z = 0.4; z.cabeza.rotation.x = -0.6 * k; z.mandibula.rotation.x = 1.0; }
     else { const w = Math.min(1, k * 3); B[0].rotation.x += (-2.4 - k * 0.6 - B[0].rotation.x) * w; B[1].rotation.x += (-2.4 - k * 0.6 - B[1].rotation.x) * w; z.cuerpo.rotation.x += (-0.2 * k - z.cuerpo.rotation.x) * w; z.mandibula.rotation.x = 0.65; }
   }
-  if (tipo === 'griton') { // ondas de sonido: dos anillos que se agrandan mientras toma aire para gritar
+  if (tipo === 'griton' || (tipo === 'murguista' && z.accion === 'tambor')) { // ondas de sonido: dos anillos que se agrandan mientras toma aire para gritar
     const k = z.prep > 0 ? 1 - z.prep / (z.prepTotal || 1.1) : -1;
     for (let j = 0; j < 2; j++) z.ondas[j].scale.setScalar(k < 0 ? 0.0001 : 0.5 + ((k * 2.2 + j * 0.5) % 1) * 3.4);
   }

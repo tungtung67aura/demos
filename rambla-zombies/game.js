@@ -1,6 +1,6 @@
 // Rambla: Zona Cero — juego principal
 import * as THREE from 'https://esm.sh/three@0.160.0';
-import { crearMundo, local, aMundo, piso, NM, brilloTex, muestras, PUERTO_I0, unir } from './world.js';
+import { crearMundo, local, aMundo, piso, NM, brilloTex, muestras, PUERTO_I0, unir, CLIMA } from './world.js';
 import { crearFisica, rayoCaja, sacarPunto, adentro, crearGrillaDin } from './fisica.js';
 import { ARMAS, crearModelos, MATS_MANO } from './armas.js';
 import { modeloArma, materialArmas, materialSkin, texturaPatron, brilloSkins, SKINS } from './armas-modelos.js'; // arte v8: modelos texturizados (null = usa el de armas.js)
@@ -8,6 +8,7 @@ import { Horda, crearZombi, prepararZombi, animarZombi, TIPOS } from './zombis.j
 import { iniciarAudio, sonido, volumen, musica } from './audio.js';
 import { crearEfectos } from './efectos.js';
 import { crearJefesFx, JEFES_INFO, ORDEN_JEFES } from './jefes.js';
+import { crearClima, EVENTOS_OLA } from './clima.js';
 import { MOD, SINERGIAS, RAREZA, calcular, ofrecer, cantidadInf, jefeInf, vidaInf, eventoInf, mezclaInf, EVENTOS } from './infinito.js';
 import { MAPAS, ORDEN_MAPAS } from './mapas.js';
 import { crearMando, glifo, tipoMando, BT } from './mando.js';
@@ -19,7 +20,7 @@ const movil = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in windo
 if (movil) document.body.classList.add('es-movil');
 
 // ---------- Ajustes ----------
-const AJ = Object.assign({ fps: 0, calidad: movil ? 'media' : 'alta', sens: 1, contador: false, volumen: 0.7, musica: 0.5, invertir: false,
+const AJ = Object.assign({ gore: 'bestia', fps: 0, calidad: movil ? 'media' : 'alta', sens: 1, contador: false, volumen: 0.7, musica: 0.5, invertir: false,
   asistencia: true, apuntarAlt: movil, autoFuego: false, vibrar: true, botones: 1, modo: 'normal' }, JSON.parse(localStorage.getItem('rz-ajustes') || '{}'));
 const CAL = {
   // rag: cuerpos simulados a la vez · cad: cadáveres en el piso · vidaCad: segundos antes de hundirse · charcos/gotas: sangre en el piso
@@ -44,6 +45,7 @@ scene.add(camera);
 const mundo = crearMundo(scene, CAL[AJ.calidad].olasLivianas);
 mundo.alSonarFuegos = () => { if (estado !== 'inicio') sonido.fuegoArtificial(); };
 const ef = crearEfectos(scene);
+const clima = crearClima(scene, movil); // v9.1: eventos de oleada
 const jfx = crearJefesFx(scene); // v8: efectos telegrafiados de los jefes nuevos
 const fis = crearFisica(scene, mundo.colisiones, { alGolpe: golpeCuerpo, alDormir: charcoCuerpo, cuerpos: () => zombis });
 const luzJugador = new THREE.PointLight(0xffd8a8, 3.5, 16, 1.5); camera.add(luzJugador); // linterna tenue + fogonazo
@@ -149,19 +151,20 @@ function trazar(a, b, color = 0xffe0a0) {
 // Instanciados: 2 mallas (cajas de balas, chivitos) + 1 nube de puntos para el brillo, sin importar cuántos haya (antes 3-5 draw calls por pickup)
 function geoPickup(tipo) {
   const pz = (w, h, d, y, hex) => { const g = new THREE.BoxGeometry(w, h, d).translate(0, y, 0).toNonIndexed(), c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  if (tipo === 'lanzable') return unir([pz(0.46, 0.22, 0.34, 0.11, 0x8a5a2a), pz(0.1, 0.32, 0.1, 0.38, 0x5c8a3a), pz(0.05, 0.1, 0.05, 0.58, 0xe8e0c8), pz(0.07, 0.26, 0.07, 0.35, 0xd8202a)]); // cajón con una botella y un petardo
   return tipo === 'chivito' ? unir([pz(0.5, 0.1, 0.32, 0.05, 0xd9a050), pz(0.46, 0.06, 0.3, 0.13, 0x6a3018), pz(0.2, 0.03, 0.2, 0.17, 0xfff6e0), pz(0.5, 0.1, 0.32, 0.23, 0xd9a050)])
     : unir([pz(0.5, 0.35, 0.5, 0.18, 0x3f6a2c), pz(0.52, 0.08, 0.52, 0.18, 0x222222)]);
 }
 const PICK_MAX = 6, matPick = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x0a1400 });
-const imPick = { balas: new THREE.InstancedMesh(geoPickup('balas'), matPick, PICK_MAX), chivito: new THREE.InstancedMesh(geoPickup('chivito'), matPick, PICK_MAX) };
+const imPick = { balas: new THREE.InstancedMesh(geoPickup('balas'), matPick, PICK_MAX), chivito: new THREE.InstancedMesh(geoPickup('chivito'), matPick, PICK_MAX), lanzable: new THREE.InstancedMesh(geoPickup('lanzable'), matPick, 3) };
 for (const k in imPick) { imPick[k].count = 0; imPick[k].frustumCulled = false; scene.add(imPick[k]); }
-const glowPick = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(PICK_MAX * 6), 3)).setAttribute('color', new THREE.BufferAttribute(new Float32Array(PICK_MAX * 6), 3)),
+const glowPick = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(PICK_MAX * 6 + 9), 3)).setAttribute('color', new THREE.BufferAttribute(new Float32Array(PICK_MAX * 6 + 9), 3)),
   new THREE.PointsMaterial({ map: brilloTex('rgba(255,255,255,1)'), size: 2.2 / Math.tan(THREE.MathUtils.degToRad(35)), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
 glowPick.frustumCulled = false; scene.add(glowPick);
-const COL_GLOW = { balas: new THREE.Color(0.47, 1, 0.47), chivito: new THREE.Color(1, 0.35, 0.35) };
+const COL_GLOW = { balas: new THREE.Color(0.47, 1, 0.47), chivito: new THREE.Color(1, 0.35, 0.35), lanzable: new THREE.Color(1, 0.7, 0.2) };
 function mallaPickup() { const g = new THREE.Object3D(); g.visible = false; return g; } // solo guarda posición/giro: se dibuja instanciado
 function dibujarPickups() {
-  const n = { balas: 0, chivito: 0 }, gp = glowPick.geometry.attributes.position, gc = glowPick.geometry.attributes.color; let q = 0;
+  const n = { balas: 0, chivito: 0, lanzable: 0 }, gp = glowPick.geometry.attributes.position, gc = glowPick.geometry.attributes.color; let q = 0;
   for (const p of poolPick) {
     if (!p.g.visible) continue;
     p.g.updateMatrix(); imPick[p.tipo].setMatrixAt(n[p.tipo]++, p.g.matrix);
@@ -172,6 +175,7 @@ function dibujarPickups() {
 }
 const poolPick = [];
 for (let i = 0; i < PICK_MAX; i++) { poolPick.push({ g: mallaPickup('balas'), tipo: 'balas', t: 0 }); poolPick.push({ g: mallaPickup('chivito'), tipo: 'chivito', t: 0 }); }
+for (let i = 0; i < 3; i++) poolPick.push({ g: mallaPickup('lanzable'), tipo: 'lanzable', t: 0 }); /* v9.1 */
 function soltarPickup(tipo, x, z) {
   const p = poolPick.find(p => p.t <= 0 && p.tipo === tipo); if (!p) return;
   const l = local(x, z);
@@ -190,7 +194,7 @@ let modoPlay = false, cfgPlay = null; /* Modo Playground (sandbox) */
 const colaExpl = [];
 let armaSel = 'pistola', tiene = new Set(), cargador = {}, reserva = {}, niveles = {}, ventajas = new Set();
 let cdArma = 0, recargaT = 0, recargaTotal = 1, cambioT = 0, swingT = 0, swingHecho = true, disparando = false, autoDisparo = false;
-let modoContra = false, contraT = 0, contraOla = 0, armeriaVer = null; /* v9: contrarreloj y armería */
+/* v9.1: lanzables */ const LANZ = { molotov: { nombre: 'Molotov', max: 3 }, petardo: { nombre: 'Petardos', max: 4 } }, LANZ_T = 0.55; let lanzSel = 'molotov', lanzT = 0, lanzTipo = null, lanzSalio = true; const lanzN = { molotov: 0, petardo: 0 }, ristras = []; let modoContra = false, contraT = 0, contraOla = 0, armeriaVer = null; /* v9: contrarreloj y armería */
 let modoHist = false, mapaHist = null, hist = null, histCap = null, camEscV = null; /* v9: modo historia */
 const OBJ = { activo: false, x: 0, z: 0, r: 1, vida: 1, vidaMax: 1, caja: null, rot: 0, golpeT: 0 }, _od = { x: 0, z: 0 };
 let mandoActivo = false, mandoCorre = false, asistAng = 9, ayudaMandoT = 0, mandoMira = 0, imanT = 0, imanYaw = 0, imanPitch = 0, teleS = false, miraAds = false;
@@ -198,6 +202,7 @@ let swingTot = 0.5, comboPaso = 0, comboHasta = 0, cargaT = 0, cargaLista = fals
 const golpeAct = { anim: 'horiz', pesado: false, fin: false, frac: 0 };
 const GOLPE_SIMPLE = { anim: 'horiz', pesado: false, fin: false, frac: 0 };
 const PESADO_DEF = { anim: 'vert', dano: 2.2, empuje: 1.8 };
+let mareoT = 0, armandoHinchada = false, eventoOla = null, ultEvento = null, forzarEvento = null, climaT = 0; /* v9.1 */
 let parada = 0, lenta = 0, camGolpeP = 0, camGolpeR = 0; // hit-stop, cámara lenta, patada de cámara
 let shake = 0, retroceso = 0, kick = 0, flashT = 0, hitT = 0, hitTipo = '', vineta = 0, flashDano = 0, swayX = 0, swayY = 0, lookDX = 0, lookDY = 0;
 let jefe = null, jefePendiente = null, jefeT = 0, comboN = 0, comboT = 0, finT = 0, tiendaT = 0;
@@ -228,6 +233,9 @@ const setDe = a => a.set || (a.estocada ? ['estoc'] : a.engancha ? ['horiz'] : [
 
 const _vm = new THREE.Vector3();
 function reiniciar() {
+  for (const b of vallas) { b.vida = 0; b.g.visible = false; } vallasVivas = 0; vallasN = modoPlay ? 5 : 0;
+  perro.activo = false; perro.g.visible = false; perro.bajas = 0; perro.obj = null; for (const s of marcas) s.visible = false;
+  eventoOla = null; clima.set(null, J.pos); CLIMA.oscuro = 0; CLIMA.flash = 0;
   camVictoria = false;
   for (const z of zombis) poolZ.push(z); zombis = [];
   for (const p of poolPick) { p.t = 0; p.g.visible = false; }
@@ -245,6 +253,7 @@ function reiniciar() {
   if ((modoPlay && cfgPlay.municion) || modoContra) for (const a0 of ARMAS) if (a0.tipo === 'fuego') reserva[a0.id] = Infinity;
   if (modoPlay) pesos = 99999;
   S = { disparos: 0, aciertos: 0, cabezas: 0, recibido: 0, gastado: 0, porArma: {}, olaSinDano: true, explosionMax: 0, inicio: performance.now(), jefes: 0, logrosNuevos: [] };
+  lanzN.molotov = modoContra ? 2 : 1; lanzN.petardo = modoContra ? 3 : 2; if (modoPlay) { lanzN.molotov = 3; lanzN.petardo = 4; } lanzT = 0; ristras.length = 0; hudLanz();
   armaSel = ''; elegirArma(tiene.has('pistola') ? 'pistola' : [...tiene][0], true); recargaT = 0; vineta = 0;
   mundo.setAlba(0); armarBarra(); hud();
 }
@@ -514,6 +523,91 @@ function impactoMelee(aOtra) {
 }
 
 const _gv = new THREE.Vector3();
+const GM = () => AJ.gore === 'bestia' ? 1 : 0.4; // v9.1: nivel de gore
+// ---- v9.1 gore: muñones que chorrean, trozos, manchas en paredes/autos, sangre en pantalla y en el arma ----
+const _gs = new THREE.Vector3(), _gd = new THREE.Vector3(), _go = new THREE.Vector3();
+const chorros = Array.from({ length: 10 }, () => ({ z: null, b: '', t: 0, gt: 0 }));
+function chorrear(z, b, t = 1.5) {
+  let c = chorros.find(x => x.t <= 0) || chorros[0]; c.z = z; c.b = b; c.t = t * (0.7 + GM() * 0.5); c.gt = 0;
+}
+function posMunon(z, b, out) {
+  const n = b === 'c' ? z.cabeza : b[0] === 'b' ? z.hombros[+b[1]] : z.caderas[+b[1]];
+  n.getWorldPosition(out); if (b[0] === 'b') out.y -= 0.1; else if (b[0] === 'p') out.y -= 0.15;
+  return out;
+}
+function simChorros(dt) {
+  for (const c of chorros) {
+    if (c.t <= 0) continue; c.t -= dt; const z = c.z; if (!z || z.hundir || c.t <= 0) { c.t = 0; continue; }
+    posMunon(z, c.b, _gs);
+    const f = Math.min(1, c.t / 0.5), a = c.t * 7, n = AJ.gore === 'bestia' ? 2 : 1;
+    salpicar(_gs.x, _gs.y, _gs.z, n, 2.6 * f, Math.sin(a) * 0.9, Math.cos(a) * 0.9);
+    if ((c.gt -= dt) <= 0) { c.gt = 0.28; fis.sangre.gota(_gs.x + (Math.random() - .5) * 0.8, _gs.z + (Math.random() - .5) * 0.8, 0.14 + Math.random() * 0.14, z.cSangre); if (Math.random() < 0.5) manchaSup(_gs, Math.sin(a), Math.cos(a), 1); }
+  }
+}
+// mancha de sangre en pared/auto: tira un rayo corto al lado y deja la marca (pool de fisica.marcas)
+function manchaSup(p, dx, dz, n) {
+  for (let k = 0; k < n; k++) {
+    const a = Math.atan2(dz, dx) + (Math.random() - .5) * 2.2; _gd.set(Math.cos(a), (Math.random() - .35) * 0.6, Math.sin(a)).normalize();
+    rayoObstaculos(p, _gd, 3.2);
+    if (choque.t < 3.2 && choque.t > 0.05) { _go.copy(p).addScaledVector(_gd, choque.t); fis.marcas.marca(_go, choque.nx, choque.ny, choque.nz, 3); }
+  }
+}
+function trozos(p, n, dir, z, vel = 5) {
+  n = Math.round(n * GM()); const col = Math.random() < 0.6 ? z.cSangre : z.cPiel;
+  for (let k = 0; k < n; k++) ef.gib(p, _gv.set(dir.x * vel * 0.6 + (Math.random() - .5) * vel, 2 + Math.random() * vel * 0.8, dir.z * vel * 0.6 + (Math.random() - .5) * vel), Math.random() < 0.6 ? z.cSangre : z.cPiel, false, 'trozo');
+}
+const sp = [...document.querySelectorAll('#sangre-pantalla i')]; let spI = 0;
+function sangrePantalla(k) {
+  if (!sp.length) return; const e = sp[spI = (spI + 1) % sp.length], s = (110 + Math.random() * 150) * k;
+  e.style.transition = 'none'; e.style.opacity = Math.min(0.95, 0.5 + k * 0.4); e.style.width = e.style.height = s + 'px';
+  e.style.left = (8 + Math.random() * 78) + '%'; e.style.top = (8 + Math.random() * 70) + '%'; e.style.transform = `translateY(0) rotate(${Math.random() * 360 | 0}deg)`;
+  void e.offsetWidth; e.style.transition = 'opacity 3.2s ease-in 0.6s, transform 4s ease-in'; e.style.opacity = 0; e.style.transform = `translateY(${30 + Math.random() * 50}px) rotate(${Math.random() * 360 | 0}deg)`;
+}
+// sangre en el arma (viewmodel): manchitas oscuras que quedan hasta que se desvanecen
+let sangreArma = 0; const bbArma = {}, _m4g = new THREE.Matrix4();
+const texMancha = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = '#7a0606'; x.beginPath(); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, r = 9 + (i * 7 % 5) * 1.6; x.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r); } x.fill(); x.fillStyle = '#b01010'; x.beginPath(); x.arc(14, 14, 4, 0, 7); x.fill(); return new THREE.CanvasTexture(c); })();
+const manchasArma = Array.from({ length: 9 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: texMancha, depthTest: false, transparent: true, opacity: 0.95 })); m.renderOrder = 9; m.visible = false; m.userData.r = [Math.random(), Math.random(), Math.random(), 0.012 + Math.random() * 0.022]; return m; });
+function ensuciarArma(k) { sangreArma = Math.min(1, sangreArma + k); }
+function simSangreArma(dt) {
+  if (sangreArma > 0) sangreArma = Math.max(0, sangreArma - dt * 0.012);
+  const n = Math.ceil(sangreArma * manchasArma.length), mod = modelos[armaSel];
+  let b = bbArma[armaSel];
+  if (!b && n && mod && estado === 'jugando') { mod.updateWorldMatrix(true, true); b = bbArma[armaSel] = new THREE.Box3().setFromObject(mod).applyMatrix4(_m4g.copy(mod.matrixWorld).invert()); }
+  for (let i = 0; i < manchasArma.length; i++) {
+    const m = manchasArma[i]; m.visible = !!b && i < n && estado === 'jugando';
+    if (m.visible) {
+      if (m.parent !== mod) mod.add(m);
+      const r = m.userData.r; m.position.set(b.min.x + (b.max.x - b.min.x) * (0.42 + r[0] * 0.16), b.min.y + (b.max.y - b.min.y) * (0.45 + r[1] * 0.2), b.min.z + (b.max.z - b.min.z) * (0.25 + r[2] * 0.5)); m.scale.setScalar(r[3] * (0.6 + sangreArma));
+    }
+  }
+}
+function cortarPierna(z, j, dir) {
+  if (z.sinPierna[j] || z.tipo === 'gateador') return;
+  z.sinPierna[j] = true; z.f['munP' + j] = true; z.f['hP' + j] = false;
+  z.caderas[j].getWorldPosition(_fin); _fin.y -= 0.25;
+  _gv.set(dir.x * 3 + (Math.random() - .5) * 3, 2.5 + Math.random() * 2, dir.z * 3 + (Math.random() - .5) * 3);
+  ef.gib(_fin, _gv, z.cPiel, false, 'pierna');
+  salpicar(_fin.x, _fin.y + 0.2, _fin.z, Math.round(16 * GM()), 4);
+  fis.sangre.gota(_fin.x + dir.x * 0.4, _fin.z + dir.z * 0.4, 0.34, z.cSangre);
+  trozos(_fin, 2, dir, z, 4); chorrear(z, 'p' + j); manchaSup(_fin, dir.x, dir.z, 2);
+  if (z.sinPierna[1 - j]) { z.vida = 0; return; } // sin las dos piernas se desangra en el acto
+  z.rengo = 1 + (j ? 1 : 0.1); z.velMult = Math.min(z.velMult, 0.1); z.tropiezo = 0.6; z.tropLado = j;
+}
+function heridaPermanente(z, parte, dir) {
+  if (z.T.jefe) return;
+  const f = z.f;
+  if (parte === 1) { const k = ['hT1', 'hT2', 'hT3'][(Math.random() * 3) | 0]; f[k] = true; }
+  else if (parte === 2) { const j = Math.random() < 0.5 ? 0 : 1; if (!z.sinPierna[j]) f['hP' + j] = true; }
+  else if (parte === 0 && Math.random() < 0.3) f.ojoCol = true;
+  else { const j = Math.random() < 0.5 ? 0 : 1; if (!z.sinBrazo[j]) f['hB' + j] = true; }
+}
+function volarCabeza(z, dir) {
+  if (z.sinCabeza) return; z.sinCabeza = true; z.f.munC = true; z.f.ojoCol = false; z.cab.getWorldPosition(_p);
+  ef.gib(_p, _gv.set(dir.x * 3 + (Math.random() - .5) * 2, 5, dir.z * 3 + (Math.random() - .5) * 2), z.cPiel, true);
+  salpicar(_p.x, _p.y, _p.z, Math.round(30 * GM()) + 6, 5); sonido.crujido();
+  fis.sangre.gota(_p.x + dir.x * 1.2, _p.z + dir.z * 1.2, 0.45, z.cSangre);
+  trozos(_p, 3, dir, z, 4); chorrear(z, 'c', 1.8); manchaSup(_p, dir.x, dir.z, 3);
+}
 function cortarBrazo(z, j, dir) {
   if (z.sinBrazo[j]) return;
   z.sinBrazo[j] = true;
@@ -522,6 +616,7 @@ function cortarBrazo(z, j, dir) {
   ef.gib(_fin.lerp(_p, 0.5), _gv, z.cPiel, false);
   salpicar(_fin.x, _fin.y, _fin.z, 14, 4);
   fis.sangre.gota(_fin.x + dir.x * 0.4, _fin.z + dir.z * 0.4, 0.3, z.cSangre);
+  z.f['munB' + j] = true; z.f['hB' + j] = false; trozos(_fin, 2, dir, z, 4); chorrear(z, 'b' + j); manchaSup(_fin, dir.x, dir.z, 2);
 }
 function herir(z, dano, cab, dir, empuje, melee, arma, parte = cab ? 0 : 1) {
   if (!z.vivo) return;
@@ -529,6 +624,7 @@ function herir(z, dano, cab, dir, empuje, melee, arma, parte = cab ? 0 : 1) {
   if (z.tipo === 'garrafero' && z.cargaG > 0) z.rackDano += dano;
   if (z.enganche > 0) z.engDano += dano; // si le pegás mientras te arrastra, te suelta // con la carga prendida, las garrafas de la espalda son el punto débil
   if (z.aturdido > 0 && (z.tipo === 'garrafero' || z.tipo === 'lubolo')) dano *= 1.4;
+  if (z.marcaT > tiempo) dano *= 1.25; // v9.1: marcado por Cimarrón
   z.vida -= dano; z.flash = 0.1;
   const jefeZ = z.T.jefe;
   z.velMult = jefeZ ? 0.8 : melee ? 0.1 : 0.45;
@@ -557,12 +653,27 @@ function herir(z, dano, cab, dir, empuje, melee, arma, parte = cab ? 0 : 1) {
   if (!melee) cab ? sonido.cabeza() : sonido.carne();
   // desmembrar: escopetazo, rifle o machete pueden arrancar un brazo
   const bA = arma && melee ? A(arma) : null, cortaA = bA && bA.corta ? (arma === 'machete' ? 0.4 : bA.corta * (fuerzaMelee > 1.5 ? 2 : 1)) : arma === 'machete' ? 0.4 : 0;
-  if (!jefeZ && z.vida > 0 && (cortaA ? Math.random() < cortaA : dano >= 60 && Math.random() < 0.35)) cortarBrazo(z, Math.random() < 0.5 ? 0 : 1, dir);
+  const gm = GM(), cerca = Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z);
+  if (!jefeZ && z.vida > 0 && !(z.cortaCD > tiempo)) {
+    const pesada = !melee && (arma === 'escopeta' || arma === 'recortada') && cerca < 7;
+    const pc = cortaA ? cortaA * (arma === 'motosierra' ? 1.6 : 1) : pesada ? 0.55 : dano >= 60 ? 0.3 : 0;
+    if (pc && Math.random() < pc * gm * (z.postura === 0 ? 1 : 1)) {
+      z.cortaCD = tiempo + (arma === 'motosierra' ? 0.3 : 0.08);
+      if (parte === 0 && cortaA && Math.random() < 0.5) { volarCabeza(z, dir); z.vida = 0; cab = true; }
+      else if (parte === 2) cortarPierna(z, Math.random() < 0.5 ? 0 : 1, dir);
+      else cortarBrazo(z, Math.random() < 0.5 ? 0 : 1, dir);
+    }
+    if (pesada && z.vida > 0 && Math.random() < 0.45 * gm) trozos(_p.set(z.g.position.x, z.g.position.y + 1.1, z.g.position.z), 2, dir, z, 5);
+  }
+  if (!jefeZ && Math.random() < (melee ? 0.55 : 0.3) * gm) heridaPermanente(z, parte, dir);
+  if (cerca < 3.2) { if (melee) ensuciarArma(0.22); else if (cerca < 4) ensuciarArma(0.07); if (melee || Math.random() < 0.3 * gm) sangrePantalla(melee ? 1 : 0.7); }
+  if (melee || parte === 1) manchaSup(_p.set(z.g.position.x, z.g.position.y + 1.1, z.g.position.z), dir.x, dir.z, Math.random() < 0.5 * gm ? 1 : 0);
   if (jefeZ) { hudJefe(); }
   if (z.vida <= 0) matar(z, cab, dir, melee, arma, false, parte);
 }
 function matar(z, cab, dir, melee, arma, porExplosion, parte = cab ? 0 : 1) {
   z.vivo = false; z.muerteT = 0; hitT = 0.25; hitTipo = 'mata'; z.quemaT = 0;
+  if (estado === 'jugando') { if (cab) diario('cabeza'); if (melee) diario('melee'); if (arma === 'molotov') diario('molotov'); if (arma === 'perro') diario('perro'); if (z.tipo === 'murguista') diario('murga'); if (z.tipo === 'surfista') diario('surf'); }
   if (modoInf && arma && statsInf[arma]) alMatar(z, statsInf[arma]);
   if (modoContra && estado === 'jugando') { const b = T_BONO(z, cab, melee); contraT += b; flotante('+' + b.toFixed(1) + ' s'); }
   const fx = Math.sin(z.g.rotation.y), fz = Math.cos(z.g.rotation.y);
@@ -571,22 +682,18 @@ function matar(z, cab, dir, melee, arma, porExplosion, parte = cab ? 0 : 1) {
   let p = T.puntos, txt = '';
   if (cab && !T.jefe) {
     p += 50; txt = '¡A la cabeza!'; S.cabezas++;
-    if (z.tipo !== 'tanque' || Math.random() < 0.6) {
-      z.sinCabeza = true; z.cab.getWorldPosition(_p);
-      ef.gib(_p, _gv.set(dir.x * 3 + (Math.random() - .5) * 2, 5, dir.z * 3 + (Math.random() - .5) * 2), z.cPiel, true);
-      salpicar(_p.x, _p.y, _p.z, 30, 5); sonido.crujido();
-      fis.sangre.gota(_p.x + dir.x * 1.2, _p.z + dir.z * 1.2, 0.45, z.cSangre);
-    }
+    if (z.tipo !== 'tanque' || Math.random() < 0.6) volarCabeza(z, dir);
   }
   if (melee) { p += 25; txt = ['¡A lo bestia!', '¡Tomá!', '¡Ta loco!', '¡De una!', '¡Al horno!'][Math.floor(Math.random() * 5)]; }
-  if (porExplosion) { cortarBrazo(z, 0, dir); cortarBrazo(z, 1, dir); }
+  if (porExplosion) { cortarBrazo(z, 0, dir); cortarBrazo(z, 1, dir); if (Math.random() < 0.7 * GM()) cortarPierna(z, Math.random() < 0.5 ? 0 : 1, dir); trozos(_p.set(z.g.position.x, z.g.position.y + 1, z.g.position.z), 8, dir, z, 7); }
+  else if (!cab && !T.jefe && (arma === 'escopeta' || arma === 'recortada') && Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z) < 4.5 && Math.random() < 0.6 * GM()) { z.f.hT1 = z.f.hT2 = true; trozos(_p.set(z.g.position.x, z.g.position.y + 1.1, z.g.position.z), 6, dir, z, 6); salpicar(z.g.position.x, z.g.position.y + 1.1, z.g.position.z, Math.round(20 * GM()), 5, dir.x * 3, dir.z * 3); manchaSup(_p, dir.x, dir.z, 3); }
   if (z.tipo === 'tanque') txt = '¡Cayó el grandote!';
   if (z.tipo === 'escupidor') ef.baba(_p.copy(z.g.position).setY(z.g.position.y + 1.4 * z.esc), 14);
   // combo: matar seguido multiplica
   comboN = comboT > 0 ? comboN + 1 : 1; comboT = 2.6;
   const mult = Math.min(5, 1 + Math.floor((comboN - 1) / 2));
   p *= mult;
-  const plata = Math.round((PESOS[z.tipo] || 10) * MODO().pesos * (cab ? 1.5 : 1) * (melee ? 1.25 : 1));
+  const plata = Math.round((PESOS[z.tipo] || 10) * MODO().pesos * (cab ? 1.5 : 1) * (melee ? 1.25 : 1) * (eventoOla ? EVENTOS_OLA[eventoOla].plata : 1));
   puntos += p; pesos += plata; bajas++; S.bajasRonda = (S.bajasRonda || 0) + 1;
   if (arma) sumaArma(arma, 'bajas');
   flotante('+' + p + (mult > 1 ? ' ×' + mult : ''));
@@ -602,6 +709,10 @@ function matar(z, cab, dir, melee, arma, porExplosion, parte = cab ? 0 : 1) {
     if (r < 0.1) soltarPickup('balas', z.g.position.x, z.g.position.z);
     else if (r < (J.vida < 50 ? 0.17 : 0.13)) soltarPickup('chivito', z.g.position.x, z.g.position.z);
   }
+  if (Math.random() < (lanzN.molotov + lanzN.petardo < 2 ? 0.05 : 0.025)) soltarPickup('lanzable', z.g.position.x + 0.6, z.g.position.z); /* v9.1 */
+  if (arma === 'molotov' && (S.porArma.molotov?.bajas || 0) >= 5) logro('asado');
+  if (arma === 'perro' && ++perro.bajas >= 25) logro('perro');
+  if (z.grupo) { const g = z.grupo; g.vivos--; if (g.vivos > 0) { if (g.furiaT < tiempo) aviso('¡La hinchada se calentó!'); g.furiaT = tiempo + 4; if (!g.t0) g.t0 = tiempo; sonido.pito(); } else { diario('hinchada'); if (tiempo - (g.t0 || tiempo) < 6) logro('hinchada'); } }
   logro('primera');
   if (perfil.bajas + bajas >= 100) logro('cien');
   if (S.cabezas >= 25) logro('cabezas');
@@ -895,14 +1006,16 @@ function empezarOleada() {
   if (modoInf) {
     eventoInfAct = j ? null : eventoInf(oleada); scene.fog.density = eventoInfAct === 'niebla' ? 0.012 : MAPA.atmo.densidad;
     if (oleada > 5 && oleada % 5 === 1) { eventoPuerto = false; mundo.puerto.cerrar(); } // el contenedor del puerto se vuelve a cargar
+    if (!j && !eventoInfAct && iniciarEventoOla()) { hud(); return; }
     if (!j) { const e = eventoInfAct && EVENTOS[eventoInfAct]; mensaje('Oleada ' + oleada, e ? e.nombre + ' · ' + e.sub : oleada < 8 ? 'Esto recién empieza' : 'Seguís vivo. Raro', !!e); sonido.oleada(); hud(); return; }
   }
   if (modoPlay && !j) { mensaje('Oleada ' + oleada, 'Playground · ' + MAPA.nombre); sonido.oleada(); hud(); return; }
   if (j) {
     mensaje(oleada === OLEADAS_TOTAL && !modoInf ? 'Última oleada' : 'Oleada ' + oleada, j === 'cerro' ? (modoInf ? 'Bajó el Zombi del Cerro. Y vino con amigos' : 'Bajó el Zombi del Cerro. Aguantá hasta que salga el sol') : 'Se viene ' + JEFES_INFO[j].nombre + '…', true);
     jefePendiente = j; jefeT = 2.2;
-    sonido.jefe();
+    sonido.jefe(); if (!modoInf) iniciarEventoOla(true);
   } else {
+    if (iniciarEventoOla()) { hud(); return; }
     const subs = ['Del río y de la ciudad, atento', 'Ahora corren. Ojo', 'Algunos se arrastran y otros escupen', 'Cuidado con los que titilan', 'Vienen más grandes', 'No aflojes', 'Ya casi aclara'];
     mensaje('Oleada ' + oleada, subs[Math.min(subs.length - 1, oleada - 1)] || '');
     sonido.oleada();
@@ -910,6 +1023,8 @@ function empezarOleada() {
   hud();
 }
 function oleadaTerminada() {
+  diario('oleadas');
+  if (eventoOla) terminarEventoOla(true);
   if (modoPlay) {
     if (cfgPlay.olas > 0 && oleada >= cfgPlay.olas) {
       estado = 'fin'; disparando = false; autoDisparo = false;
@@ -940,6 +1055,7 @@ function oleadaTerminada() {
 function elegirTipo() {
   if (modoPlay) { const L = cfgPlay.tipos; return L[Math.random() * L.length | 0] || 'normal'; }
   const m = modoInf ? mezclaInf(oleada, eventoInfAct) : mezcla(oleada); let total = 0;
+  if (eventoOla === 'carnaval') { m.murguista = (m.murguista || 0) + 3 + oleada * 0.3; m.hincha = (m.hincha || 0) + 0.6; } // salió la murga
   for (const k in m) total += m[k];
   let r = Math.random() * total;
   for (const k in m) { r -= m[k]; if (r <= 0) return k; }
@@ -986,14 +1102,16 @@ function spawn(tipo, cerca) {
     let k = -1; for (let i = 0; i < zombis.length; i++) if (!zombis[i].vivo && (k < 0 || zombis[i].muerteT > zombis[k].muerteT)) k = i;
     if (k < 0) return null; z = zombis[k]; fis.alHundir(z); fis.soltar(z); zombis.splice(k, 1);
   }
-  prepararZombi(z, tipo || elegirTipo()); z.alObj = false; z.atacaObj = false;
+  prepararZombi(z, tipo || elegirTipo()); z.alObj = false; z.atacaObj = false; z.marcaT = 0; z.grupo = null; z.lider = false; z.ritmoT = 0; z.pego = false;
   if (z.T.jefe) initJefe(z);
   ubicar(z, cerca);
+  vestirNuevo(z);
   if (z.tipo === 'gateador') z.sube = false;
   if (z.sube && z.g.position.y > -2) z.sube = false;
   const m = (modoInf ? vidaInf(oleada) : 1 + (oleada - 1) * 0.07) * MODO().vida;
   z.vida *= m; z.vidaMax = z.vida;
   zombis.push(z);
+  if (z.tipo === 'hincha' && !armandoHinchada) hinchada(z);
   return z;
 }
 function eventoContenedor() { /* U4: al entrar al puerto se abre un contenedor y sale parte de la oleada */
@@ -1022,7 +1140,7 @@ function spawnJefe(tipo) {
 // v8: estado propio de cada jefe (timers de ataques y fases)
 function initJefe(z) {
   z.t1 = 2.5 + Math.random(); z.t2 = 0; z.fase2 = false; z.fase3 = false; z.beatN = 0; z.beatT = 0; z.ganchoD = -1; z.enganche = 0; z.lances = 0;
-  z.cargaG = 0; z.rackDano = 0; z.sinRack = false; z.saludoN = 0; z.saludoT = 0; z.saludoAng = 0; z.llamaT = 0; z.mandaT = 0; z.mandaCD = 6;
+  z.cargaG = 0; z.rackDano = 0; z.sinRack = false; z.saludoN = 0; z.saludoT = 0; z.saludoAng = 0; z.llamaT = 0; z.mandaT = 0; z.mandaCD = 6; if (z.tipo === 'cuidacoches') z.t2 = 7;
 }
 // tarjeta de presentación: nombre grande, apodo y cómo pelearle (3,4 s)
 let introT = 0;
@@ -1030,16 +1148,16 @@ function presentarJefe(tipo) {
   const I = JEFES_INFO[tipo]; if (!I) return;
   $('ji-nombre').textContent = I.nombre; $('ji-epiteto').textContent = I.epiteto; $('ji-tip').textContent = I.tip;
   const el = $('jefe-intro'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); introT = 3.4;
-  ({ lubolo: () => sonido.tambor(1.2), tablado: () => sonido.murga(), bengala: () => sonido.pito(), anzuelo: () => sonido.latigo(), garrafero: () => sonido.tubo() }[tipo] || (() => { }))();
+  ({ lubolo: () => sonido.tambor(1.2), tablado: () => sonido.murga(), bengala: () => sonido.pito(), cuidacoches: () => sonido.pito(), anzuelo: () => sonido.latigo(), garrafero: () => sonido.tubo() }[tipo] || (() => { }))();
 }
 function jefeMuerto(z) {
   S.jefes++; jefe = null; $('jefe').classList.add('oculto'); jfx.tanza(null); z.enganche = 0;
   shake = 1.2; vibrar(200); sonido.rugido(z.tipo === 'cerro' ? 0.5 : 0.8);
   lenta = 1.1; // cámara lenta mientras se viene abajo; el golpe contra el piso lo pone golpeCuerpo()
   ef.explosion(_p.copy(z.g.position).setY(z.g.position.y + 1.2 * z.esc), 3);
-  const FRASE = { cerro: '¡Se cayó el Cerro!', patovica: '¡Patovica afuera!', anzuelo: '¡Don Anzuelo, a la bolsa!', garrafero: '¡Se quedó sin gas!', bengala: '¡Se apagó la tribuna!', lubolo: '¡Terminó la llamada!', tablado: '¡Bajó el telón!' };
+  const FRASE = { cuidacoches: '¡Estacionamiento libre!', cerro: '¡Se cayó el Cerro!', patovica: '¡Patovica afuera!', anzuelo: '¡Don Anzuelo, a la bolsa!', garrafero: '¡Se quedó sin gas!', bengala: '¡Se apagó la tribuna!', lubolo: '¡Terminó la llamada!', tablado: '¡Bajó el telón!' };
   mensaje(FRASE[z.tipo] || '¡Jefe afuera!', '+$' + (PESOS[z.tipo] || 300) + ' para el almacén');
-  logro(z.tipo);
+  logro(z.tipo); diario('jefe');
   if (!modoPlay) { const v = perfil.jefesVistos || (perfil.jefesVistos = []); if (!v.includes(z.tipo)) v.push(z.tipo); if (ORDEN_JEFES.every(t => v.includes(t))) logro('barrio'); }
   mundo.fuegos(4);
   // los zombis chicos que quedaban se desarman
@@ -1053,6 +1171,7 @@ function hudJefe(reset) {
 // ---------- Jugador ----------
 const colisiones = mundo.colisiones;
 function posValida(x, z) {
+  if (vallasVivas) for (const b of vallas) if (b.vida > 0) { const t = Math.max(-1.1, Math.min(1.1, (x - b.x) * b.ux + (z - b.z) * b.uz)); if ((x - b.x - b.ux * t) ** 2 + (z - b.z - b.uz * t) ** 2 < 0.4) return false; }
   const l = local(x, z, _l);
   if (l.i < LIM_I0 || l.i > LIM_I1 || l.d < -10.4 || l.d > 20) return false;
   return libre(x, z, 0.45);
@@ -1151,6 +1270,7 @@ function simular(dt) {
   } else if (oleada > 0 && !jefePendiente && !zombis.some(z => z.vivo)) oleadaTerminada();
   if (!modoHist && !eventoPuerto && porSalir > 2 && oleada >= 2) eventoContenedor();
   if (jefePendiente && (jefeT -= dt) <= 0) { spawnJefe(jefePendiente); jefePendiente = null; }
+  simLanz(dt); if (perro.activo) simPerro(dt); simChorros(dt); simSangreArma(dt);
   // armas
   cdArma -= dt; cambioT = Math.max(0, cambioT - dt);
   const a = A(armaSel);
@@ -1220,13 +1340,14 @@ function asistir(dt, a) {
 // v8: ondas del tambor, fuego en el piso y proyectiles nuevos
 function golpeOnda(o, nx, nz) {
   if (estado !== 'jugando') return;
+  if (o.murga) { recibirDano(o.dano * MODO().dano, o.x, o.z); empujarJugador(nx, nz, 0.8); J.lento = Math.max(J.lento, 1.3); mareoT = 1.8; shake = Math.max(shake, 0.4); vibrar([30, 40, 30]); aviso('¡El bombo te aturdió! Saltá al hueco'); return; }
   recibirDano(o.dano * MODO().dano, o.x, o.z); empujarJugador(nx, nz, 1.6); J.lento = Math.max(J.lento, 0.6); shake = Math.max(shake, 0.6); aviso('¡Metete en el hueco de la onda!');
 }
 const llamaFx = (x, y, z) => ef.llama(x, y, z);
 function enFuego(f) { // cada 0,25 s por foco: quema al jugador y a los zombis que lo pisen
   const r2 = f.r * f.r;
   if (estado === 'jugando' && !f.deJugador && (J.pos.x - f.x) ** 2 + (J.pos.z - f.z) ** 2 < r2) { recibirDano(f.dano * 0.25 * MODO().dano, f.x, f.z); if (Math.random() < 0.3) aviso('¡Te estás quemando! Salí del fuego'); }
-  for (const o of zombis) { if (!o.vivo || o.T.jefe) continue; if ((o.g.position.x - f.x) ** 2 + (o.g.position.z - f.z) ** 2 < r2) { o.quemaT = 3; o.quemaD = Math.max(o.quemaD || 0, f.deJugador ? 28 : 12); o.quemaArma = f.deJugador ? 'bengalera' : null; } }
+  for (const o of zombis) { if (!o.vivo || o.T.jefe) continue; if ((o.g.position.x - f.x) ** 2 + (o.g.position.z - f.z) ** 2 < r2) { o.quemaT = 3; o.quemaD = Math.max(o.quemaD || 0, f.deJugador ? 28 : 12); o.quemaArma = f.deJugador ? f.arma || 'bengalera' : null; } }
 }
 // proyectiles del jugador: revientan al tocar un zombi (no solo el piso)
 function choqueProyectil(pr) {
@@ -1258,6 +1379,16 @@ function explosionGarrafa(x, y, zz, R, danoJ, danoZ, porJugador, excluir) {
 function alCaerProyectil(pr) {
   const dx = J.pos.x - pr.p.x, dz = J.pos.z - pr.p.z, d = Math.hypot(dx, dz);
   if (pr.tipo === 'garrafa') { explosionGarrafa(pr.p.x, pisoEn(pr.p.x, pr.p.z), pr.p.z, pr.radio, pr.dano, pr.jugador ? 150 : 90, pr.jugador, null); return; }
+  if (pr.tipo === 'molotov') { // v9.1: se rompe la botella: charco de fuego de grappa
+    const y = pisoEn(pr.p.x, pr.p.z); sonido.vidrio(); sonido.fuego(); vibrar(30);
+    const f = jfx.fuego(pr.p.x, y, pr.p.z, 3.4, 7, 30, true); if (f) f.arma = 'molotov';
+    for (let k = 0; k < 16; k++) ef.llama(pr.p.x + (Math.random() - .5) * 3, y + 0.15, pr.p.z + (Math.random() - .5) * 3);
+    ef.impacto(_p.set(pr.p.x, y + 0.2, pr.p.z), 0, 0, 'metal', 0.5, y);
+    for (const z of zombis) if (z.vivo && (z.g.position.x - pr.p.x) ** 2 + (z.g.position.z - pr.p.z) ** 2 < 3.4 ** 2) { z.quemaT = 4; z.quemaD = Math.max(z.quemaD || 0, z.T.jefe ? 14 : 30); z.quemaArma = 'molotov'; }
+    oir(pr.p.x, pr.p.z, 22); pr.blanco = null; return;
+  }
+  if (pr.tipo === 'cono') { ef.impacto(pr.p, 0, 0, 'madera'); sonido.golpe(); const dx = J.pos.x - pr.p.x, dz = J.pos.z - pr.p.z, d = Math.hypot(dx, dz); if (d < pr.radio && estado === 'jugando') { recibirDano(pr.dano * MODO().dano, pr.p.x, pr.p.z); empujarJugador(dx / (d || 1), dz / (d || 1), 1.0); } return; }
+  if (pr.tipo === 'petardo') { const y = pisoEn(pr.p.x, pr.p.z); ristras.push({ x: pr.p.x, y, z: pr.p.z, n: 8, t: 0.45, aturdidos: new Set() }); sonido.mecha(); oir(pr.p.x, pr.p.z, 45); pr.blanco = null; return; }
   if (pr.tipo === 'bengala') {
     const y = pisoEn(pr.p.x, pr.p.z); sonido.fuego();
     jfx.fuego(pr.p.x, y, pr.p.z, pr.radio, pr.jugador ? 4.5 : 5, pr.dano, pr.jugador);
@@ -1284,7 +1415,7 @@ let menuZ = false;
 // ---------- IA (Actualización 2): ruido, decisiones repartidas en el tiempo, rodeo de obstáculos, cerco ----------
 // Los disparos y golpes hacen ruido: los zombis lejos que lo oyen se alertan y vienen; los que no, deambulan acercándose despacio.
 const RUIDO = new Float64Array(4); // x, z, radio, tiempo
-function oir(x, z, r) { if (r >= RUIDO[2] || tiempo - RUIDO[3] > 0.3) { RUIDO[0] = x; RUIDO[1] = z; RUIDO[2] = r; } RUIDO[3] = tiempo; }
+function oir(x, z, r) { if (eventoOla === 'temporal') r *= 0.6; /* v9.1: el viento tapa los tiros */ if (r >= RUIDO[2] || tiempo - RUIDO[3] > 0.3) { RUIDO[0] = x; RUIDO[1] = z; RUIDO[2] = r; } RUIDO[3] = tiempo; }
 const GRITO = new Float64Array([0, 0, -1]); let eventoPuerto = false; /* U4: grito del Gritón (x, z, hasta) y el contenedor del puerto */
 const IA_ALERTA = 32; // m: más cerca de esto, cualquiera persigue
 // al entrar a 10 m, cada zombi elige el sector libre del cerco (8 sectores) más cercano al lado por donde viene:
@@ -1373,7 +1504,7 @@ function distObj(x, z) { // distancia al borde del objetivo de la historia; deja
   const d = Math.hypot(dx, dz) || 1e-3; _od.x = dx / d; _od.z = dz / d; return d - OBJ.r;
 }
 function pegarObj(cant, p) {
-  if (!OBJ.activo) return; OBJ.vida -= cant; sonido.golpe && sonido.golpe(0.5);
+  if (!OBJ.activo) return; OBJ.vida -= cant * (OBJ.k || 1); sonido.golpe && sonido.golpe(0.5);
   ef.impacto(_p.set(p.x + _od.x * 0.6, p.y + 1.2, p.z + _od.z * 0.6), -_od.x, -_od.z, true);
   if (tiempo - OBJ.golpeT > 3) { OBJ.golpeT = tiempo; aviso(hist && hist.paso && hist.paso.t === 'escoltar' ? '¡Le están pegando al ómnibus!' : '¡Están rompiendo el objetivo!'); }
 }
@@ -1438,6 +1569,22 @@ function simZombis(dt) {
       if (dist < 24 && dist > 3 && z.timerIA <= 0 && z.prep <= 0) { z.prep = z.prepTotal = T.prep; z.accion = 'gritar'; z.timerIA = 7 + Math.random() * 3; v = 0; }
     }
     if (tiempo < GRITO[2] && !T.jefe && z.tipo !== 'griton') { const gx = p.x - GRITO[0], gz = p.z - GRITO[1]; if (gx * gx + gz * gz < 900) v *= 1.3; }
+    if (z.tipo === 'murguista' && enJuego && !z.sube) { /* v9.1: se planta y le da al bombo: onda que aturde y la horda acelera al ritmo */
+      z.timerIA -= dt;
+      if (dist < 15 && dist > 3.5 && z.timerIA <= 0 && z.prep <= 0 && z.aturdido <= 0) { z.prep = z.prepTotal = 0.95; z.accion = 'tambor'; z.timerIA = 5.5 + Math.random() * 2.5; sonido.repique(); }
+      if (z.prep > 0 && z.accion === 'tambor') v = 0;
+    }
+    if (z.tipo === 'surfista' && enJuego && !z.sube) { /* v9.1: viene en zigzag y se tira encima como en una ola */
+      z.timerIA -= dt;
+      if (z.cargaT > 0) {
+        z.cargaT -= dt; v = 0; const cv = 10.5 * dt; p.x += z.cdx * cv; p.z += z.cdz * cv; mira = Math.atan2(z.cdx, z.cdz);
+        if (Math.random() < 0.35) ef.impacto(_p.set(p.x, p.y + 0.15, p.z), -z.cdx, -z.cdz, false);
+        if (dist < 1.5 && !z.pego) { z.pego = true; z.cargaT = 0; z.golpeT = 1.1; recibirDano(T.dano * 1.6 * MODO().dano, p.x, p.z); empujarJugador(z.cdx, z.cdz, 1.7); shake = Math.max(shake, 0.55); aviso('¡Te revolcó un surfista!'); }
+      } else if (dist > 3.2 && dist < 7.5 && z.timerIA <= 0 && z.prep <= 0 && z.aturdido <= 0) { z.prep = z.prepTotal = 0.38; z.accion = 'tabla'; z.timerIA = 3 + Math.random() * 1.5; }
+      else if (dist > 4.2 && z.prep <= 0) { const w = Math.sin(tiempo * 3.4 + z.flanco * 6) * 0.9, ox = -tz, oz = tx; tx += ox * w; tz += oz * w; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; }
+    }
+    if (z.grupo) v *= z.grupo.furiaT > tiempo ? 1.5 : z.grupo.vivos >= 3 ? 1.12 : 1; /* v9.1: la hinchada en bloque; si les bajás uno, se calientan */
+    if (z.ritmoT > tiempo) v *= 1.25;
     if (z.tipo === 'explosivo' && enJuego) {
       if (z.mecha > 0) {
         z.mecha -= dt; v = T.vel * 0.5;
@@ -1472,7 +1619,7 @@ function simZombis(dt) {
       if (!z.fase2 && k < 0.66) { z.fase2 = true; refuerzos(5); }
       if (!z.fase3 && k < 0.33) { z.fase3 = true; refuerzos(6); }
     }
-    if (T.jefe && enJuego && z.t1 !== undefined) { const r = iaJefe(z, p, dt, dist, dx, dz); if (r === 'quieto') v = 0; else if (r) v *= r; if (z.cargaT > 0 && z.tipo === 'garrafero') { mira = Math.atan2(z.cdx, z.cdz); } }
+    if (T.jefe && enJuego && z.t1 !== undefined) { const r = iaJefe(z, p, dt, dist, dx, dz); if (r === 'quieto') v = 0; else if (r) v *= r; if (z.cargaT > 0 && (z.tipo === 'garrafero' || z.tipo === 'cuidacoches')) { mira = Math.atan2(z.cdx, z.cdz); } }
     if (z.rugidoT !== undefined && T.jefe) { z.rugidoT -= dt; if (z.rugidoT <= 0) { z.rugidoT = 7 + Math.random() * 5; if (enJuego) sonido.rugido(z.tipo === 'cerro' ? 0.55 : 0.8); } }
     // --- preparación y ataque cuerpo a cuerpo
     const cerca = dist < alcance + 0.2 || (z.atacaObj && OBJ.activo);
@@ -1498,7 +1645,9 @@ function simZombis(dt) {
           _p.set(p.x, p.y + 5.5, p.z);
           _fin.set(J.pos.x + (Math.random() - .5) * 2, J.pos.y, J.pos.z + (Math.random() - .5) * 2);
           ef.lanzar('piedra', _p, _fin, 1.5, 28, 2.6, J.pos.y); sonido.tiraPiedra(); z.ataque = 0.4;
-        } else if (z.accion === 'cargar' && enJuego) {
+        } else if (z.accion === 'tambor' && !z.T.jefe && enJuego) bomboMurga(z, p);
+        else if (z.accion === 'tabla' && enJuego) { z.cargaT = 0.5; z.cdx = dx / dist; z.cdz = dz / dist; z.pego = false; sonido.salpica(); }
+        else if (z.accion === 'cargar' && enJuego) {
           z.cargaT = 1.6; z.cdx = dx / dist; z.cdz = dz / dist;
         } else if (enJuego && z.T.jefe) ataqueJefe(z, p, dist, dx, dz);
       }
@@ -1534,12 +1683,13 @@ function simZombis(dt) {
       }
     }
     z.rodeoT -= dt;
+    if (vallasVivas) chocarValla(z, p, T, dt);
     // ¿está trancado? cada 2 s mira si se acercó; si no, cambia de lado y de abanico; si sigue, reaparece
     if ((z.chequeoT = (z.chequeoT || 2) - dt) <= 0) {
       z.chequeoT = 2;
       if (!cerca && enJuego && !z.sube && z.prep <= 0 && z.aturdido <= 0 && dist > (z.distPrev || 1e9) - 0.6) {
         z.trancado = (z.trancado || 0) + 1; z.rodeo = -z.rodeo || 1; z.rodeoT = 2; z.flanco = (Math.random() * 2 - 1) * 0.3;
-        if (z.trancado >= (quedanOla <= 4 ? 2 : 3) && !T.jefe && dist > 15) { ubicar(z, false); z.trancado = 0; }
+        if (((z.trancado >= (quedanOla <= 4 ? 2 : 3) && dist > 15) || z.trancado >= 6) && !T.jefe) { ubicar(z, false); z.trancado = 0; } // v9.1: red de seguridad también a menos de 15 m (uno quedó clavado contra el muro de la arena)
       } else z.trancado = 0;
       // muy lejos (se fue por la punta del mapa o quedó atrás): reaparece en el anillo, fuera de la vista
       if (enJuego && !T.jefe && !z.sube && dist > 48) ubicar(z, false);
@@ -1645,6 +1795,27 @@ function iaJefe(z, p, dt, dist, dx, dz) {
       if (!ocupado && z.t1 <= 0 && dist < 20) { z.t1 = (z.fase2 ? 4.4 : 5.8) + Math.random(); z.prep = z.prepTotal = 0.75; z.accion = 'tambor'; sonido.repique(); }
       return 1;
     }
+    case 'cuidacoches': { /* v9.1: el naranjita: tira conos, pita y llama a los suyos, y se manda con la franela */
+      if (!z.fase2 && k < 0.5 && !ocupado && !(z.cargaT > 0)) { z.fase2 = true; z.prep = z.prepTotal = 1.0; z.accion = 'silbato'; z.silba = 'hinchada'; }
+      if (z.cargaT > 0) {
+        z.cargaT -= dt; const cv = 9.5 * dt; p.x += z.cdx * cv; p.z += z.cdz * cv;
+        if ((z.llamaT -= dt) <= 0) { z.llamaT = 0.06; ef.impacto(_p.set(p.x, p.y + 0.2, p.z), -z.cdx, -z.cdz, false); }
+        if (dist < 2.6) { recibirDano(28 * MODO().dano, p.x, p.z); empujarJugador(z.cdx, z.cdz, 2.3); shake = Math.max(shake, 0.9); sonido.golpe(); z.cargaT = 0; z.golpeT = 1.2; aviso('¡Te cobró el estacionamiento!'); }
+        const nc = fis.grilla.buscar(p.x, p.z, 1.3, _candZ);
+        for (let q = 0; q < nc; q++) { const c = _candZ[q]; if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 < (c.r + 1.3) ** 2 && (c.x - p.x) * z.cdx + (c.z - p.z) * z.cdz > 0) {
+          z.cargaT = 0; z.aturdido = 2.4; sonido.chapa(); sonido.golpe(); shake = Math.max(shake, 0.6); ef.impacto(_p.set(p.x, p.y + 2, p.z), -z.cdx, -z.cdz, true); aviso('¡Se la dio contra un auto que cuidaba!'); break; } }
+        if (local(p.x, p.z, _l).d < -10 || _l.d > 20) z.cargaT = 0;
+        return 'quieto';
+      }
+      z.t2 -= dt;
+      if (!ocupado && z.t2 <= 0 && dist < 30) { z.t2 = 13 + Math.random() * 3; z.prep = z.prepTotal = 0.9; z.accion = 'silbato'; z.silba = 'naranjitas'; }
+      else if (!ocupado && z.t1 <= 0 && dist > 5 && dist < 24) {
+        z.t1 = (z.fase2 ? 2.6 : 3.4) + Math.random() * 0.8;
+        if (z.fase2 && Math.random() < 0.45) { z.prep = z.prepTotal = 0.85; z.accion = 'cargaC'; z.cdx = dx / dist; z.cdz = dz / dist; jfx.linea(p.x, p.y, p.z, Math.atan2(-z.cdx, -z.cdz), 16, 2.2, 0.85); sonido.rugido(0.8); }
+        else { z.prep = z.prepTotal = 0.75; z.accion = 'conos'; }
+      }
+      return dist < 7 ? 0.6 : 1;
+    }
     case 'tablado': {
       if (!z.fase2 && k < 0.66 && !ocupado && z.saludoN <= 0) { z.fase2 = true; z.prep = z.prepTotal = 1.1; z.accion = 'llamar'; z.llamarTipo = 'coro'; }
       if (!z.fase3 && k < 0.33) { z.fase3 = true; mensaje('¡La retirada!', 'Don Tablado barre con todo', true); sonido.murga(); }
@@ -1681,6 +1852,17 @@ function ataqueJefe(z, p, dist, dx, dz) {
     }
   }
   else if (a === 'tambor') { z.beatN = z.fase2 ? 4 : 3; z.beatT = 0; }
+  else if (a === 'conos') {
+    z.ataque = 0.4; const m = manoJefe(z), px = -dz / dist, pz = dx / dist, n = z.fase2 ? 4 : 3;
+    for (let i = 0; i < n; i++) { const off = (i - (n - 1) / 2) * 2.6; _p.set(m.x, m.y, m.z); _fin.set(J.pos.x + px * off + (Math.random() - .5), J.pos.y, J.pos.z + pz * off + (Math.random() - .5)); ef.lanzar('cono', _p, _fin, 0.9 + dist / 38 + i * 0.07, 16, 1.8, J.pos.y); }
+    sonido.tiraPiedra();
+  }
+  else if (a === 'silbato') {
+    z.ataque = 0.5; sonido.pito(); setTimeout(() => sonido.pito(), 260);
+    if (z.silba === 'hinchada') { mensaje('¡Dale que entra!', 'El Cuidacoches llamó a la hinchada', true); const o = spawn('hincha', true); if (o) { o.sube = false; o.alerta = 9; } }
+    else { aviso('¡Pitó! Vienen los naranjitas'); refuerzosDe(3, 'corredor', o => { o.f.chaleco = true; o.cAcc2.setHex(0xff7a10); }); }
+  }
+  else if (a === 'cargaC') { z.cargaT = 1.5; z.llamaT = 0; sonido.carga(); }
   else if (a === 'saludo') { conoGolpe(z, z.saludoAng); if (z.fase3) { z.saludoBase = z.saludoAng; z.saludoN = 2; z.saludoSig = z.saludoAng + 0.95; jfx.cono(p.x, p.y, p.z, z.saludoSig + Math.PI, AP_SALUDO, R_SALUDO, 0.5); z.saludoT = 0.5; } }
   else if (a === 'llamar') llamarJefe(z);
   else if (a === 'carga') { z.cargaT = 4.5; z.cdx = dx / dist; z.cdz = dz / dist; z.rackDano = 0; sonido.rugido(0.7); }
@@ -1730,6 +1912,7 @@ function pisoAviso(p, r, t) { avisoPiso.position.set(p.x, p.y + 0.08, p.z); avis
 function agarrar(p) {
   sonido.agarrar(); vibrar(20);
   if (p.tipo === 'chivito') { J.vida = Math.min(J.vidaMax, J.vida + 35); aviso('¡Un chivito! +35 de vida'); }
+  else if (p.tipo === 'lanzable') { const t = lanzN.molotov / LANZ.molotov.max <= lanzN.petardo / LANZ.petardo.max ? 'molotov' : 'petardo'; if (lanzN[t] < LANZ[t].max) lanzN[t]++; aviso(t === 'molotov' ? '¡Una molotov de grappa!' : '¡Una ristra de petardos!'); hudLanz(); }
   else {
     for (const a of ARMAS) if (a.tipo === 'fuego' && tiene.has(a.id) && a.reserva !== Infinity) reserva[a.id] = Math.min(resMax(a) * 2, reserva[a.id] + cargMax(a) * 2);
     aviso('Balas para todas las armas');
@@ -1822,10 +2005,16 @@ function pintarTienda() {
     for (const e of EQUIPO) {
       let deshab = false, extra = '';
       if (e.id === 'chaleco') { deshab = J.blindaje >= 100; extra = `<small>Tenés ${Math.round(J.blindaje)} / 100</small>`; }
+      if (e.id === 'molotov' || e.id === 'petardo') { deshab = lanzN[e.id] >= LANZ[e.id].max; extra = `<small>Tenés ${lanzN[e.id]} / ${LANZ[e.id].max}</small>`; }
+      if (e.id === 'valla') { deshab = vallasN >= 5; extra = `<small>Tenés ${vallasN} / 5 · paradas ${vallasVivas}</small>`; }
+      if (e.id === 'perro') { deshab = perro.activo; extra = perro.activo ? '<small>Ya te acompaña</small>' : ''; }
       if (e.id === 'chivito') { deshab = J.vida >= J.vidaMax; extra = `<small>Vida ${Math.ceil(J.vida)} / ${J.vidaMax}</small>`; }
       L.appendChild(item(`<div class="cab"><b>${e.nombre}</b></div><small>${e.desc}</small>${extra}`, e.precio, () => {
         if (e.id === 'chaleco') J.blindaje = Math.min(100, J.blindaje + 50);
         if (e.id === 'chivito') J.vida = J.vidaMax;
+        if (e.id === 'perro') soltarPerro();
+        if (e.id === 'valla') { vallasN = Math.min(5, vallasN + 1); hudLanz(); }
+        if (e.id === 'molotov' || e.id === 'petardo') { lanzN[e.id] = Math.min(LANZ[e.id].max, lanzN[e.id] + 1); hudLanz(); }
         if (e.id === 'balas') for (const a of ARMAS) if (a.tipo === 'fuego' && tiene.has(a.id)) reserva[a.id] = resMax(a);
       }, deshab));
     }
@@ -1958,6 +2147,9 @@ function feed(txt, plata) {
 const canvas = renderer.domElement;
 addEventListener('keydown', e => {
   teclas[e.code] = true;
+  if (estado === 'jugando' && e.code === 'KeyG') lanzar();
+  if (estado === 'jugando' && e.code === 'KeyB') ponerValla();
+  if (estado === 'jugando' && e.code === 'KeyT') cambiarLanz();
   if (estado === 'escena') { if (e.code === 'Escape') hist.saltarEscena(); else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') hist.seguirDialogo(); return; }
   if (e.code === 'Escape' && estado === 'pausa' && !document.pointerLockElement) { /* el Esc que sale del lock no reanuda */ }
   if (estado !== 'jugando') return;
@@ -2007,7 +2199,7 @@ function alternarMelee() { // B: saca el arma cuerpo a cuerpo y vuelve a la de f
 }
 let ultFuego = 'pistola', ultCuerpo = '';
 function pintarAyudaMando() {
-  const g = glifo, t = `${g(BT.RT)} Tirar ${g(BT.LT)} Apuntar ${g(BT.RB)} Golpe ${g(BT.X)} Recargar ${g(BT.Y)} Arma ${g(BT.B)} Cuerpo a cuerpo ${g(BT.LS)} Correr`;
+  const g = glifo, t = `${g(BT.RT)} Tirar ${g(BT.LT)} Apuntar ${g(BT.RB)} Golpe ${g(BT.X)} Recargar ${g(BT.Y)} Arma ${g(BT.B)} Cuerpo a cuerpo ${g(BT.LB)} Lanzar ${g(BT.LS)} Correr`;
   $('ayuda-mando').innerHTML = t; $('pausa-mando').innerHTML = t; pintarControles();
 }
 const mando = window.__mando = crearMando({
@@ -2026,7 +2218,7 @@ const mando = window.__mando = crearMando({
   },
   fuego(v) { if (mirarId === null) disparando = v; },
   apuntar(v) { if (v !== apuntando) apuntando = v; },
-  recargar() { recargar(); }, cambiar(d) { ciclarArma(d); }, golpe() { golpeRapido(); }, alternarMelee, interactuar() { interactuar(); }, pausa() { pausar(); },
+  recargar() { recargar(); }, cambiar(d) { ciclarArma(d); }, lanzar() { lanzar(); }, cambiarLanz() { cambiarLanz(); }, valla() { ponerValla(); }, golpe() { golpeRapido(); }, alternarMelee, interactuar() { interactuar(); }, pausa() { pausar(); },
   atras(id) { if (id === 'pausa') seguir(); },
   start() { const p = document.querySelector('.pantalla:not(.oculto)'); if (!p) return; if (p.id === 'pausa') seguir(); else if (p.id === 'tienda') $('b-seguir-ola').click(); },
   pestana(d) { const p = document.querySelector('.pantalla:not(.oculto)'); const L = p ? [...p.querySelectorAll('.pestanas [data-tab], .pestanas [data-ctl]')] : []; if (!L.length) return; const i = L.findIndex(b => b.classList.contains('sel')); L[(i + d + L.length) % L.length].click(); },
@@ -2047,7 +2239,7 @@ sonda.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padd
 document.body.appendChild(sonda);
 function safeArea() { const s = getComputedStyle(sonda); return { t: parseFloat(s.paddingTop) || 0, r: parseFloat(s.paddingRight) || 0, b: parseFloat(s.paddingBottom) || 0, l: parseFloat(s.paddingLeft) || 0 }; }
 let resumeIgnore = 0;
-function enUI(el) { return el && el.closest && el.closest('#b-pausa, #b-fuego, #b-recarga, #b-cambiar, #b-apuntar, #b-golpe, #barra-armas, #girar, .pantalla, button'); }
+function enUI(el) { return el && el.closest && el.closest('#b-pausa, #b-fuego, #b-recarga, #b-cambiar, #b-apuntar, #b-golpe, #b-lanzar, #lanz, #barra-armas, #girar, .pantalla, button'); }
 function tocar(e) {
   if (estado !== 'jugando') return;
   if (enUI(e.target) && e.target.closest && e.target.closest('#b-pausa, .pantalla, #girar')) return;
@@ -2093,6 +2285,11 @@ addEventListener('touchend', soltar); addEventListener('touchcancel', soltar);
 const tap = (id, fn) => $(id).addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fn(); vibrar(8); tocar(e); }, { passive: false });
 tap('b-recarga', () => recargar());
 tap('b-golpe', () => golpeRapido());
+{ // v9.1: botón LANZAR: tocar tira, mantener cambia entre molotov y petardos
+  const b = $('b-lanzar'); let t0 = 0, tm = null;
+  b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); t0 = performance.now(); tm = setTimeout(() => { tm = null; cambiarLanz(); vibrar(15); }, 420); }, { passive: false });
+  b.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); if (tm) { clearTimeout(tm); tm = null; lanzar(); } }, { passive: false });
+}
 { // v9: botón APUNTAR: tocar alterna la mira (o mantener); con arma cuerpo a cuerpo, mantener carga el golpe pesado
   const b = $('b-apuntar'); let t0 = 0;
   b.addEventListener('touchstart', e => {
@@ -2207,7 +2404,7 @@ function pintarMapas() {
   }
 }
 // ---------- Playground: partida a medida (no toca récords ni progreso) ----------
-const TIPOS_PLAY = [['normal', 'Comunes'], ['corredor', 'Corredores'], ['gateador', 'Gateadores'], ['escupidor', 'Escupidores'], ['explosivo', 'Explosivos'], ['griton', 'Gritones'], ['tanque', 'Tanques']];
+const TIPOS_PLAY = [['normal', 'Comunes'], ['corredor', 'Corredores'], ['gateador', 'Gateadores'], ['escupidor', 'Escupidores'], ['explosivo', 'Explosivos'], ['griton', 'Gritones'], ['tanque', 'Tanques'], ['surfista', 'Surfistas'], ['murguista', 'Murguistas'], ['hincha', 'Hinchadas']];
 const DIF_NOM = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil', infierno: 'Infierno' };
 function cargarPlay() {
   let c = {}; try { c = JSON.parse(localStorage.getItem('rz-play') || '{}') || {}; } catch (e) { }
@@ -2267,7 +2464,7 @@ function pintarInfinito() {
   $('inf-record').textContent = I.partidas ? `Tu mejor: oleada ${I.mejorOleada} · ${I.record} puntos · ${I.partidas} partidas` : 'Todavía no jugaste el Infinito';
   $('b-inf-jugar').textContent = `¡A la rambla! (${armasInf.length} arma${armasInf.length > 1 ? 's' : ''})`;
 }
-function pintarInfinito2() { const keep = armasInf.slice(); perfil.infArmas = keep; pintarInfinito(); } clic('b-otra', () => modoHist && histCap ? empezarCapitulo(histCap) : jugar(modoContra)); clic('b-seguir', seguir); clic('b-salir', aMenu); clic('b-menu', aMenu);
+function pintarInfinito2() { const keep = armasInf.slice(); perfil.infArmas = keep; pintarInfinito(); } clic('b-otra', () => modoHist && histCap ? empezarCapitulo(histCap, estadoFinHist === 'fallo' ? histCheck : 0) : jugar(modoContra)); clic('b-seguir', seguir); clic('b-salir', aMenu); clic('b-menu', aMenu);
 
 // ---------- Pantalla de controles (v9) ----------
 let ctlTab = 'mando', controlesDesde = 'inicio';
@@ -2285,8 +2482,8 @@ function svgMando(t) {
   ${cara.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="15" fill="${C[i]}" class="ctl-bt"/><text x="${x}" y="${y + 6}" text-anchor="middle" class="ctl-bl">${N[i]}</text>`).join('')}
   <rect x="236" y="104" width="18" height="10" rx="5" class="ctl-gat"/><rect x="268" y="104" width="18" height="10" rx="5" class="ctl-gat"/>
   ${et(150, 44, 60, 0, `${N[6]} Apuntar / cargar golpe`, 'end')}${et(370, 44, 460, 0, `${N[7]} Tirar / pegar`)}
-  ${et(120, 52, 20, 30, `${N[4]} Arma anterior`, 'end')}${et(400, 52, 500, 30, `${N[5]} Golpe rápido`)}
-  ${et(104, 136, 0, 120, 'Moverse · clic: correr', 'end')}${et(214, 210, 150, 300, 'Cruceta: cambiar arma', 'end')}
+  ${et(120, 52, 20, 30, `${N[4]} Lanzar molotov / petardos`, 'end')}${et(400, 52, 500, 30, `${N[5]} Golpe rápido`)}
+  ${et(104, 136, 0, 120, 'Moverse · clic: correr', 'end')}${et(214, 210, 150, 300, 'Cruceta ←→: arma · ↑ lanzable · ↓ valla', 'end')}
   ${et(342, 196, 420, 300, 'Mirar')}${et(407, 168, 540, 190, `${N[0]} Usar / diálogo`)}
   ${et(439, 136, 540, 150, `${N[1]} Cuerpo a cuerpo / fuego`)}${et(392, 89, 540, 70, `${N[3]} Arma siguiente`)}${et(345, 136, 300, 20, `${N[2]} Recargar`)}
   ${et(277, 104, 280, 250, '')}<text x="280" y="268" class="ctl-t" text-anchor="middle">${t === 'ps' ? 'Options' : 'Menu'}: pausa</text>
@@ -2296,8 +2493,8 @@ function pintarControles() {
   const c = $('ctl-cuerpo'); if (!c) return; const t = tipoMando();
   document.querySelectorAll('[data-ctl]').forEach(b => b.classList.toggle('sel', b.dataset.ctl === ctlTab));
   if (ctlTab === 'mando') c.innerHTML = svgMando(t) + `<p class="nota">${mandoActivo ? 'Mando detectado: ' + (t === 'ps' ? 'PlayStation' : 'Xbox / MFi') + '.' : 'Conectá un mando (USB o Bluetooth) y apretá cualquier botón. En iPhone andan los de Xbox, PlayStation y MFi.'} En los menús: cruceta para moverte, ${glifo(BT.A)} elegir, ${glifo(BT.B)} volver, ${glifo(BT.LB)} ${glifo(BT.RB)} pestañas. La ayuda de puntería (Ajustes) también frena la mira sobre los zombis.</p>`;
-  else if (ctlTab === 'pc') c.innerHTML = `<div class="ctl-lista">${[['W A S D', 'Moverse'], ['Shift', 'Correr'], ['Mouse', 'Mirar'], ['Clic', 'Tirar / pegar'], ['Clic derecho', 'Apuntar con la mira · cargar golpe pesado'], ['V · clic ruedita', 'Golpe rápido / culatazo'], ['R', 'Recargar'], ['1–8 · Q · ruedita', 'Cambiar arma'], ['E', 'Usar (modo historia)'], ['Esc · P', 'Pausa']].map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div><p class="nota">En Ajustes podés elegir si la mira se mantiene apretando o se alterna con un clic.</p>`;
-  else c.innerHTML = `<div class="ctl-lista">${[['Mitad izquierda', 'Joystick: moverse (al fondo, corrés)'], ['Mitad derecha', 'Arrastrá para mirar'], ['Botón grande', 'Tirar / pegar (arrastralo para mirar)'], ['Mira', 'Apuntar · con cuerpo a cuerpo, mantené para cargar'], ['Puño', 'Golpe rápido / culatazo'], ['Flechas', 'Cambiar arma'], ['Círculo', 'Recargar']].map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
+  else if (ctlTab === 'pc') c.innerHTML = `<div class="ctl-lista">${[['W A S D', 'Moverse'], ['Shift', 'Correr'], ['Mouse', 'Mirar'], ['Clic', 'Tirar / pegar'], ['Clic derecho', 'Apuntar con la mira · cargar golpe pesado'], ['V · clic ruedita', 'Golpe rápido / culatazo'], ['G · T', 'Lanzar molotov o petardos · cambiar cuál'], ['B', 'Poner valla de obra (se compran en el almacén)'], ['R', 'Recargar'], ['1–8 · Q · ruedita', 'Cambiar arma'], ['E', 'Usar (modo historia)'], ['Esc · P', 'Pausa']].map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div><p class="nota">En Ajustes podés elegir si la mira se mantiene apretando o se alterna con un clic.</p>`;
+  else c.innerHTML = `<div class="ctl-lista">${[['Mitad izquierda', 'Joystick: moverse (al fondo, corrés)'], ['Mitad derecha', 'Arrastrá para mirar'], ['Botón grande', 'Tirar / pegar (arrastralo para mirar)'], ['Mira', 'Apuntar · con cuerpo a cuerpo, mantené para cargar'], ['Puño', 'Golpe rápido / culatazo'], ['Botella', 'Lanzar (mantené para cambiar molotov ⇄ petardos)'], ['Flechas', 'Cambiar arma'], ['Círculo', 'Recargar']].map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join('')}</div>`;
 }
 document.querySelectorAll('[data-ctl]').forEach(b => b.addEventListener('click', () => { sonido.clic(); ctlTab = b.dataset.ctl; pintarControles(); }));
 pintarAyudaMando();
@@ -2308,6 +2505,7 @@ clic('b-como', () => { volverA = 'inicio'; mostrar('como'); }); clic('b-como2', 
 clic('b-logros', () => { volverA = 'inicio'; pintarLogros(); mostrar('logros'); });
 document.querySelectorAll('.volver').forEach(b => b.addEventListener('click', () => { sonido.clic(); mostrar(volverA); }));
 function mostrarRecord() {
+  pintarDiario();
   $('record').textContent = (perfil.record ? `Tu récord: ${perfil.record} puntos · mejor oleada ${perfil.mejorOleada}` : '') + (perfil.inf.partidas ? ` · Infinito: oleada ${perfil.inf.mejorOleada}` : '');
   document.querySelectorAll('[data-modo]').forEach(b => {
     b.classList.toggle('sel', b.dataset.modo === AJ.modo);
@@ -2326,6 +2524,7 @@ function setVolumen() { volumen(AJ.volumen, AJ.musica); }
 function pintarAjustes() {
   document.querySelectorAll('[data-fps]').forEach(b => b.classList.toggle('sel', +b.dataset.fps === AJ.fps));
   document.querySelectorAll('[data-cal]').forEach(b => b.classList.toggle('sel', b.dataset.cal === AJ.calidad));
+  document.querySelectorAll('[data-gore]').forEach(b => b.classList.toggle('sel', b.dataset.gore === AJ.gore));
   $('aj-sens').value = AJ.sens; $('aj-sens-v').textContent = (+AJ.sens).toFixed(2);
   $('aj-vol').value = AJ.volumen; $('aj-mus').value = AJ.musica; $('aj-bt').value = AJ.botones; $('aj-bt-v').textContent = Math.round(AJ.botones * 100) + '%';
   $('aj-fps').checked = AJ.contador; $('aj-inv').checked = AJ.invertir; $('aj-asist').checked = AJ.asistencia; $('aj-auto').checked = AJ.autoFuego; $('aj-vib').checked = AJ.vibrar;
@@ -2335,6 +2534,7 @@ function pintarAjustes() {
 }
 document.querySelectorAll('[data-fps]').forEach(b => b.onclick = () => { AJ.fps = +b.dataset.fps; guardarAjustes(); pintarAjustes(); sonido.clic(); });
 document.querySelectorAll('[data-ads]').forEach(b => b.onclick = () => { AJ.apuntarAlt = b.dataset.ads === '1'; guardarAjustes(); pintarAjustes(); sonido.clic(); });
+document.querySelectorAll('[data-gore]').forEach(b => b.onclick = () => { AJ.gore = b.dataset.gore; guardarAjustes(); pintarAjustes(); sonido.clic(); });
 document.querySelectorAll('[data-cal]').forEach(b => b.onclick = () => { AJ.calidad = b.dataset.cal; guardarAjustes(); aplicarCalidad(); pintarAjustes(); sonido.clic(); });
 $('aj-sens').oninput = e => { AJ.sens = +e.target.value; guardarAjustes(); pintarAjustes(); };
 $('aj-vol').oninput = e => { AJ.volumen = +e.target.value; guardarAjustes(); setVolumen(); };
@@ -2477,6 +2677,8 @@ function animarArma(dt) {
     const e = adsK * adsK * (3 - 2 * adsK), sc = aspecto < 0.8 ? 0.62 : 0.8;
     px += (0 - px) * e; py += (-(u.adsY * sc) - 0.024 - py) * e; pz += (-0.37 - pz) * e; ry *= 1 - e; rz *= 1 - e; rx *= 1 - 0.55 * e;
   }
+  if (lanzT > 0) { const q = 1 - lanzT / LANZ_T, s = Math.sin(Math.min(1, q / 0.85) * Math.PI); py -= s * 0.22; rx -= s * 0.45; px += s * 0.06; }
+  animarLanz();
   if (cambioT > 0) { const q = cambioT / 0.3, s = Math.sin(q * Math.PI); py -= s * 0.35; rx -= s * 0.6; rz += (q > 0.5 ? 1 : -1) * s * 0.25; } // baja una, sube la otra con un giro
   const vert = aspecto < 0.8; soporte.scale.setScalar(vert ? 0.62 : 0.8);
   soporte.position.set(px, py - (vert ? 0.03 : 0), pz); soporte.rotation.set(rx, ry, rz);
@@ -2579,7 +2781,7 @@ function cuadro(ahora, sinRender) {
   cuadroN++;
   // timers visuales
   if (ayudaMandoT > 0 || $ayM.on) { ayudaMandoT -= estado === 'jugando' ? dt : 0; const on = mandoActivo && estado === 'jugando' && ayudaMandoT > 0; if (on !== $ayM.on) { $ayM.on = on; $('ayuda-mando').classList.toggle('on', on); } }
-  flashT -= dt; hitT -= dt; shake *= Math.exp(-dt * 7); camGolpeP *= Math.exp(-dt * 13); camGolpeR *= Math.exp(-dt * 13); retroceso *= Math.exp(-dt * 9); flashDano = Math.max(0, flashDano - dt);
+  flashT -= dt; hitT -= dt; shake *= Math.exp(-dt * 7); if (mareoT > 0) mareoT -= dt; camGolpeP *= Math.exp(-dt * 13); camGolpeR *= Math.exp(-dt * 13); retroceso *= Math.exp(-dt * 9); flashDano = Math.max(0, flashDano - dt);
   { // v9: apuntar con la mira (zoom, mira telescópica del rifle, imán de la ayuda de puntería)
     const a = A(armaSel), quiereAds = apuntando && a.tipo === 'fuego' && recargaT <= 0 && cambioT <= 0 && culataT <= 0 && estado === 'jugando';
     adsK += ((quiereAds ? 1 : 0) - adsK) * Math.min(1, dt * (quiereAds ? 13 : 16)); if (adsK < 0.002) adsK = 0;
@@ -2623,9 +2825,12 @@ function cuadro(ahora, sinRender) {
   let cx = J.pos.x, cy = J.pos.y, cz = J.pos.z;
   if (J.px !== undefined && (cx - J.px) ** 2 + (cz - J.pz) ** 2 < 4) { cx = J.px + (cx - J.px) * alfa; cy = J.py + (cy - J.py) * alfa; cz = J.pz + (cz - J.pz) * alfa; }
   camera.position.set(cx, cy + 1.65 + Math.sin(J.bob * 2) * 0.03 * J.mov, cz);
+  const mar = mareoT > 0 ? Math.min(1, mareoT) * 0.06 : 0; /* v9.1: aturdido por el bombo */
   if (camEscV) { camera.position.copy(camEscV.pos); camera.rotation.set(camEscV.pitch, camEscV.yaw, 0); } else
-  camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05, camGolpeR + (Math.random() - .5) * shake * 0.03);
-  luzJugador.intensity = flashT > 0 ? 40 : 3.5;
+  camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 5.3) * mar * 0.5, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 3.1) * mar, camGolpeR + (Math.random() - .5) * shake * 0.03 + Math.sin(tiempo * 4.2) * mar);
+  luzJugador.intensity = flashT > 0 ? 40 : 3.5 + CLIMA.oscuro * 9; luzJugador.distance = 16 + CLIMA.oscuro * 6; // v9.1: en el apagón, linterna del celu
+  if (clima.tipo || CLIMA.oscuro > 0) climaFrame(dt);
+  if (OBJ.activo || marcasObjN) marcarAtacantes();
   fis.posarTodos(alfa);
   interpolarZombis(alfa, true);
   horda.dibujar(zombis);
@@ -2657,7 +2862,7 @@ const MAPA_NOM = { rambla: 'Rambla Sur', puerto: 'Puerto del Buceo', pocitos: 'P
 function guardarHist() {
   const h = perfil.historia; h.armas = [...tiene]; h.niveles = JSON.parse(JSON.stringify(niveles)); h.pesos = pesos; h.ventajas = [...ventajas]; guardarPerfil(perfil);
 }
-function empezarCapitulo(c) {
+function empezarCapitulo(c, desde = 0) {
   iniciarAudio(); setVolumen(); musica.iniciar();
   telon(() => {
     modoHist = true; modoInf = false; modoPlay = false; mapaHist = c.mapa; histCap = c; camEscV = null; hist.limpiar();
@@ -2670,20 +2875,23 @@ function empezarCapitulo(c) {
     estado = 'jugando'; PANTALLAS.forEach(ocultar); capaJuego(true); $('jefe').classList.add('oculto'); $('fin').classList.remove('victoria');
     musica.pausa(false); musica.set(0.4, false, true);
     if (!movil) pedirLock();
-    hist.empezar(c); hud();
+    hist.empezar(c, desde); hud();
   });
 }
-function falloHist(motivo) {
+let histCheck = 0, estadoFinHist = '';
+function falloHist(motivo, pasoF) {
+  histCheck = pasoF ?? Math.max(0, hist.pasoN); const retoma = histCheck > 0 && histCap.pasos[histCheck] && histCap.pasos[histCheck].t !== 'escena';
   estado = 'fin'; disparando = false; autoDisparo = false; hist.limpiar(); camEscV = null;
   if (document.pointerLockElement) document.exitPointerLock();
-  $('fin').classList.remove('victoria'); $('fin-titulo').textContent = 'Capítulo perdido';
-  $('fin-sub').innerHTML = `${motivo}. <b>Capítulo ${histCap.id}: ${histCap.titulo}</b>. Lo que compraste en el almacén se guarda.`;
+  estadoFinHist = 'fallo'; $('fin').classList.remove('victoria'); $('fin-titulo').textContent = 'Capítulo perdido';
+  $('fin-sub').innerHTML = `${motivo}. <b>Capítulo ${histCap.id}: ${histCap.titulo}</b>. Lo que compraste en el almacén se guarda.${retoma ? ' <br>Retomás desde el último objetivo.' : ''}`;
   $('fin-stats').innerHTML = [[bajas, 'zombis'], [S.cabezas, 'a la cabeza'], [Math.round(S.recibido), 'daño recibido']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
   $('fin-logros').innerHTML = ''; $('b-otra').textContent = 'Reintentar capítulo';
   $('jefe').classList.add('oculto'); musica.set(0, false, true);
   setTimeout(() => { mostrar('fin'); capaJuego(false); }, 1400);
 }
 function capituloListo(c) {
+  estadoFinHist = 'ok';
   const h = perfil.historia;
   for (const id of c.premio) tiene.add(id);
   pesos += c.pesos; if (!h.completados.includes(c.id)) h.completados.push(c.id);
@@ -2730,6 +2938,10 @@ hist = crearHistoria({
   oleada: n => { oleada = n; }, cola: n => { porSalir = n; spawnT = 0.4; },
   spawnHist(alObj) { const z = spawn(); if (z) { z.alObj = !!alObj; z.alerta = 9; } return z; },
   jefe: tipo => spawnJefe(tipo), jefeZ: () => jefe,
+
+  avisoHist: t => aviso(t), distJ: z => Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z),
+  acercarTodos() { for (const z of zombis) if (z.vivo && !z.T.jefe) { z.alerta = 9; z.alObj = false; if (Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z) > 14) ubicar(z, true); } },
+  acercarJefe(z) { ubicar(z, true); z.sube = false; },
   limpiarHorda(todos) { for (const z of zombis) if (z.vivo && !z.T.jefe && (todos || z.alObj)) { z.vida = 0; _d.set(Math.random() - .5, 0, Math.random() - .5).normalize(); matar(z, false, _d, false, 'bate', false, 1); } porSalir = 0; },
   mensaje, aviso, sonido: n => sonido[n] && sonido[n](), llama: (x, y, z) => ef.llama(x, y, z),
   estado: e => { estado = e; if (e !== 'jugando') { disparando = false; apuntando = false; } }, capa: si => capaJuego(si), reanudar: () => { acum = 0; resumeIgnore = performance.now() + 200; },
@@ -2739,6 +2951,318 @@ hist = crearHistoria({
   fallo: falloHist, capituloListo
 });
 ganchoDialogo = { en: () => !!hist.escena, seguir: () => hist.seguirDialogo(), saltar: () => hist.saltarEscena() };
+
+// ---------- v9.1: desafíos del día (3 por día, iguales para todos: salen de la fecha) ----------
+const DESAFIOS = [
+  { id: 'molotov', txt: 'Quemá 8 zombis con molotov', n: 8 }, { id: 'petardo', txt: 'Aturdí 15 zombis con petardos', n: 15 },
+  { id: 'cabeza', txt: 'Bajá 40 de un tiro en la cabeza', n: 40 }, { id: 'melee', txt: 'Bajá 30 cuerpo a cuerpo', n: 30 },
+  { id: 'murga', txt: 'Callá a 6 murguistas', n: 6 }, { id: 'surf', txt: 'Bajá a 6 surfistas de la Brava', n: 6 },
+  { id: 'hinchada', txt: 'Vaciá 3 hinchadas enteras', n: 3 }, { id: 'jefe', txt: 'Derrotá a 2 jefes', n: 2 },
+  { id: 'perro', txt: 'Que Cimarrón baje a 8', n: 8 }, { id: 'oleadas', txt: 'Superá 6 oleadas', n: 6 },
+  { id: 'evento', txt: 'Sobreviví a un evento de oleada', n: 1 }, { id: 'vallas', txt: 'Poné 4 vallas de obra', n: 4 }
+];
+let _hoyF = '', _hoyT = -1e9; const hoy = () => { const n = performance.now(); if (n - _hoyT > 30000) { _hoyT = n; _hoyF = new Date().toLocaleDateString('sv'); } return _hoyF; }; // cacheado: se llama en cada baja
+// los tests automáticos viejos (webdriver) no reciben eventos al azar, salvo ?eventos; los nuevos los fuerzan con __rz.forzarEvento
+const EV_AUTO = !navigator.webdriver || /[?&]eventos/.test(location.search);
+let cacheDes = null, cacheF = '';
+function desafiosHoy() {
+  const f = hoy(); if (f === cacheF) return cacheDes; let h = 2166136261; for (const c of f) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const L = DESAFIOS.slice(), out = []; for (let k = 0; k < 3; k++) { h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; out.push(L.splice(h % L.length, 1)[0]); }
+  cacheF = f; return (cacheDes = out);
+}
+function estadoDiario() {
+  const D = perfil.diario || (perfil.diario = { fecha: '', prog: {}, hechos: [], dias: 0 });
+  if (D.fecha !== hoy()) { D.fecha = hoy(); D.prog = {}; D.hechos = []; }
+  return D;
+}
+function diario(id, n = 1) {
+  if (modoPlay || modoHist) return;
+  const L = desafiosHoy(); let d = null; for (let i = 0; i < 3; i++) if (L[i].id === id) d = L[i]; if (!d) return;
+  const D = estadoDiario(); if (D.hechos.includes(id)) return;
+  D.prog[id] = (D.prog[id] || 0) + n;
+  if (D.prog[id] >= d.n) {
+    D.hechos.push(id); pesos += 100; hud(); sonido.oleada(); aviso('✔ Desafío del día: ' + d.txt + ' · +$100');
+    if (L.every(x => D.hechos.includes(x.id))) { D.dias = (D.dias || 0) + 1; logro('diario'); if (D.dias >= 3) logro('diario3'); }
+    guardarPerfil(perfil);
+  }
+}
+function pintarDiario() {
+  const el = $('diario'); if (!el) return; const D = estadoDiario();
+  el.innerHTML = `<b>Desafíos del día</b>${desafiosHoy().map(d => { const h = D.hechos.includes(d.id), p = Math.min(d.n, D.prog[d.id] || 0); return `<span class="${h ? 'hecho' : ''}">${h ? '✔' : '◻'} ${d.txt} <i>${p}/${d.n}</i></span>`; }).join('')}${D.dias ? `<small>Días cumplidos: ${D.dias}</small>` : ''}`;
+}
+
+// ---------- v9.1: tu pinta (lo que se ve de vos: manga y mano) ----------
+const PINTAS = [
+  { id: 'rambla', nombre: 'Campera de la rambla', c: 0x3a4a6a },
+  { id: 'celeste', nombre: 'La Celeste', c: 0x5aa8e0 },
+  { id: 'manya', nombre: 'Aurinegra', c: 0xe0b818, req: 'anzuelo', reqTxt: 'Derrotá a El Anzuelo' },
+  { id: 'bolso', nombre: 'Tricolor', c: 0xeeeeee, req: 'patovica', reqTxt: 'Derrotá a El Patovica' },
+  { id: 'murguero', nombre: 'Murguero', c: 0x6a1a8a, piel: 0xe6e2d8, req: 'cuidacoches', reqTxt: 'Derrotá al Cuidacoches' },
+  { id: 'surfer', nombre: 'Neoprene de la Brava', c: 0x14181c, req: 'climas', reqTxt: 'Sobreviví a los 3 eventos de oleada' },
+  { id: 'guardavidas', nombre: 'Guardavidas', c: 0xd02a20, req: 'muralla', reqTxt: 'Tené 5 vallas paradas' },
+  { id: 'ute', nombre: 'Operario de UTE', c: 0xff7a10, req: 'apagon', reqTxt: 'Sobreviví a un apagón' },
+  { id: 'artigas', nombre: 'Blandengue de Artigas', c: 0x1a3a8a, req: 'diario3', reqTxt: 'Cumplí los desafíos del día 3 días' }
+];
+const PIELES = [0xe8b896, 0xc89270, 0x9a6448, 0x6a4030];
+const pintaLibre = p => !p.req || !!(perfil.logros && perfil.logros[p.req]);
+function aplicarPinta() {
+  const P = perfil.pinta || (perfil.pinta = { ropa: 'rambla', piel: 1 }), p = PINTAS.find(x => x.id === P.ropa && pintaLibre(x)) || PINTAS[0];
+  MATS_MANO[1].color.setHex(p.c); MATS_MANO[0].color.setHex(p.piel || PIELES[P.piel] || PIELES[1]);
+}
+function pintarPinta() {
+  let G = $('arm-pinta'); if (!G) { G = document.createElement('div'); G.id = 'arm-pinta'; $('arm-skins').after(G); }
+  const P = perfil.pinta || (perfil.pinta = { ropa: 'rambla', piel: 1 });
+  G.innerHTML = `<h3>Tu pinta</h3><div class="pinta-fila">${PINTAS.map(p => { const l = pintaLibre(p); return `<button class="arm-skin pinta${p.id === P.ropa ? ' sel' : ''}${l ? '' : ' bloq'}" data-p="${p.id}" ${l ? '' : 'disabled'}><span class="muestra" style="background:#${p.c.toString(16).padStart(6, '0')}"></span><b>${p.nombre}</b><small>${l ? 'Manga y mano' : '🔒 ' + p.reqTxt}</small></button>`; }).join('')}</div>
+    <div class="pinta-piel">Piel: ${PIELES.map((c, i) => `<button class="piel${i === P.piel ? ' sel' : ''}" data-piel="${i}" style="background:#${c.toString(16).padStart(6, '0')}" aria-label="Tono ${i + 1}"></button>`).join('')}</div>`;
+  G.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { sonido.clic(); P.ropa = b.dataset.p; guardarPerfil(perfil); aplicarPinta(); pintarPinta(); }));
+  G.querySelectorAll('[data-piel]').forEach(b => b.addEventListener('click', () => { sonido.clic(); P.piel = +b.dataset.piel; guardarPerfil(perfil); aplicarPinta(); pintarPinta(); }));
+}
+
+// ---------- v9.1: vallas de obra (se compran entre oleadas y se ponen donde quieras) ----------
+let vallasN = 0, vallasVivas = 0;
+const vallas = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 16; const x = c.getContext('2d');
+  for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#f4f1ea' : '#ff6a10'; x.beginPath(); x.moveTo(i * 8 - 4, 16); x.lineTo(i * 8 + 4, 0); x.lineTo(i * 8 + 12, 0); x.lineTo(i * 8 + 4, 16); x.fill(); }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const mT = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }), mP = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.6, metalness: 0.4 });
+  const gT = new THREE.BoxGeometry(2.4, 0.24, 0.05), gP = new THREE.BoxGeometry(0.06, 1.05, 0.06);
+  return Array.from({ length: 5 }, () => {
+    const g = new THREE.Group();
+    for (const y of [0.85, 0.45]) { const t = new THREE.Mesh(gT, mT); t.position.y = y; g.add(t); }
+    for (const sx of [-1.1, 1.1]) for (const sz of [-1, 1]) { const p = new THREE.Mesh(gP, mP); p.position.set(sx, 0.5, sz * 0.14); p.rotation.x = sz * 0.28; g.add(p); }
+    g.visible = false; scene.add(g);
+    return { g, x: 0, z: 0, r: 0.95, vida: 0, max: 1, golpeT: 0 };
+  });
+})();
+function ponerValla() {
+  if (estado !== 'jugando') return;
+  if (!vallasN) { aviso('No tenés vallas: comprá en el almacén'); return; }
+  const b = vallas.find(v => v.vida <= 0); if (!b) { aviso('Ya tenés 5 vallas paradas'); return; }
+  const fx = -Math.sin(J.yaw), fz = -Math.cos(J.yaw), x = J.pos.x + fx * 2.2, z = J.pos.z + fz * 2.2;
+  if (!libre(x, z, 0.6) || vallas.some(v => v.vida > 0 && (v.x - x) ** 2 + (v.z - z) ** 2 < 1.2)) { aviso('Ahí no entra la valla'); return; }
+  diario('vallas'); vallasN--; b.x = x; b.z = z; b.ux = Math.cos(J.yaw); b.uz = -Math.sin(J.yaw); b.max = b.vida = 260 + oleada * 18; b.g.position.set(x, piso(local(x, z, _l).d), z); b.g.rotation.set(0, J.yaw, 0); b.g.visible = true;
+  vallasVivas = vallas.filter(v => v.vida > 0).length; sonido.chapa(); hudLanz();
+  if (vallasVivas >= 5) logro('muralla');
+}
+function chocarValla(z, p, T, dt) {
+  const rz = T.jefe ? 0.3 * z.esc : 0.3;
+  for (const b of vallas) {
+    if (b.vida <= 0) continue;
+    const t = Math.max(-1.1, Math.min(1.1, (p.x - b.x) * b.ux + (p.z - b.z) * b.uz)), cx = b.x + b.ux * t, cz = b.z + b.uz * t; // cápsula a lo largo de la valla
+    const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz, rr = 0.32 + rz;
+    if (d2 >= rr * rr) continue;
+    const d = Math.sqrt(d2) || 1; p.x = cx + dx / d * rr; p.z = cz + dz / d * rr;
+    if (estado !== 'jugando') continue;
+    b.vida -= (T.jefe ? 400 : T.dano * 1.1) * dt; if (z.ataque <= 0 && Math.random() < dt * 2) z.ataque = 0.4;
+    if ((b.golpeT -= dt) <= 0) { b.golpeT = 0.5; sonido.golpe(); b.g.rotation.z = (1 - b.vida / b.max) * 0.25 * (Math.random() < 0.5 ? -1 : 1); }
+    if (b.vida <= 0) { b.g.visible = false; vallasVivas--; sonido.chapa(); ef.impacto(_p.set(b.x, b.g.position.y + 0.6, b.z), dx / d, dz / d, true); if ((b.x - J.pos.x) ** 2 + (b.z - J.pos.z) ** 2 < 400) aviso('¡Rompieron una valla!'); }
+  }
+}
+
+// ---------- v9.1: Cimarrón, el perro compañero ----------
+const perro = (() => {
+  const g = new THREE.Group(), mP = new THREE.MeshStandardMaterial({ color: 0x8a5a30, roughness: 0.9 }), mO = new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 0.9 }), mC = new THREE.MeshStandardMaterial({ color: 0x6ab4e8, roughness: 0.6 });
+  const caja = (w, h, d, m, x, y, z, padre = g) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); padre.add(o); return o; };
+  const cuerpo = new THREE.Group(); cuerpo.position.y = 0.52; g.add(cuerpo);
+  caja(0.34, 0.3, 0.78, mP, 0, 0, 0, cuerpo); caja(0.3, 0.12, 0.5, mO, 0, 0.13, -0.05, cuerpo); // lomo atigrado
+  const cab = new THREE.Group(); cab.position.set(0, 0.2, 0.46); cuerpo.add(cab);
+  caja(0.28, 0.26, 0.28, mP, 0, 0, 0, cab); caja(0.18, 0.14, 0.2, mO, 0, -0.04, 0.2, cab); caja(0.07, 0.12, 0.05, mO, -0.1, 0.17, -0.04, cab); caja(0.07, 0.12, 0.05, mO, 0.1, 0.17, -0.04, cab);
+  caja(0.3, 0.06, 0.1, mC, 0, -0.12, -0.12, cab); // collar celeste
+  const cola = caja(0.06, 0.06, 0.32, mO, 0, 0.12, -0.5, cuerpo); cola.rotation.x = 0.7;
+  const patas = [[-0.12, 0.28], [0.12, 0.28], [-0.12, -0.28], [0.12, -0.28]].map(([x, z]) => { const p = new THREE.Group(); p.position.set(x, 0.42, z); g.add(p); caja(0.09, 0.4, 0.09, mP, 0, -0.2, 0, p); return p; });
+  g.visible = false; g.scale.setScalar(1.1); scene.add(g);
+  return { g, cuerpo, cab, cola, patas, activo: false, obj: null, buscaT: 0, mordT: 0, ladraT: 0, fase: 0, vel: 0, bajas: 0, x: 0, z: 0, y: 0, yaw: 0 };
+})();
+const marcas = Array.from({ length: 6 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: brilloTex('rgba(110,190,255,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.set(0.5, 0.5, 1); s.visible = false; scene.add(s); return s; });
+function soltarPerro() {
+  perro.activo = true; perro.g.visible = true; perro.obj = null; perro.x = J.pos.x - Math.sin(J.yaw) * 1.5; perro.z = J.pos.z - Math.cos(J.yaw) * 1.5; perro.y = J.pos.y;
+  sonido.ladrido(); aviso('¡Cimarrón se suma! Te cuida la espalda');
+}
+function simPerro(dt) {
+  const P = perro, o = P.obj;
+  if (o && (!o.vivo || (o.g.position.x - J.pos.x) ** 2 + (o.g.position.z - J.pos.z) ** 2 > 400)) P.obj = null;
+  if ((P.buscaT -= dt) <= 0 && estado === 'jugando') { // el más cercano a vos (te protege), hasta 14 m
+    P.buscaT = 0.3; let mejor = null, md = 196;
+    for (const z of zombis) { if (!z.vivo || z.sube) continue; const d = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2 + (z.T.jefe ? 30 : 0); if (d < md) { md = d; mejor = z; } }
+    if (mejor && mejor !== P.obj) { if (!P.obj && P.ladraT <= 0) { sonido.ladrido(); P.ladraT = 4; } P.obj = mejor; }
+  }
+  P.ladraT -= dt; P.mordT -= dt;
+  let tx, tz, ty, vmax;
+  if (P.obj) { const p = P.obj.g.position; tx = p.x; tz = p.z; ty = p.y; vmax = 8.5; }
+  else { const a = J.yaw + 2.4; tx = J.pos.x + Math.sin(a) * 1.8; tz = J.pos.z + Math.cos(a) * 1.8; ty = J.pos.y; vmax = 3 + (J.mov || 0) * 6.5; }
+  const dx = tx - P.x, dz = tz - P.z, d = Math.hypot(dx, dz), alcance = P.obj ? 0.9 + 0.35 * (P.obj.esc || 1) : 0.35;
+  if (d > 30) { P.x = J.pos.x; P.z = J.pos.z; } // se quedó lejos (teleport de mapa, caída): vuelve al lado
+  const quiere = d > alcance ? Math.min(vmax, d * 4) : 0;
+  P.vel += (quiere - P.vel) * Math.min(1, dt * 8);
+  if (d > 0.01) {
+    const nx = P.x + dx / d * P.vel * dt, nz = P.z + dz / d * P.vel * dt;
+    if (libre(nx, nz, 0.3)) { P.x = nx; P.z = nz; } else if (libre(nx, P.z, 0.3)) P.x = nx; else if (libre(P.x, nz, 0.3)) P.z = nz;
+    let dy = Math.atan2(dx, dz) - P.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); P.yaw += dy * Math.min(1, dt * 10);
+  }
+  P.y += (ty - P.y) * Math.min(1, dt * 10);
+  if (P.obj && d <= alcance + 0.25 && P.mordT <= 0 && estado === 'jugando') { // mordida: frena, marca y lastima
+    const z = P.obj; P.mordT = 0.75; sonido.mordida();
+    _d.set(dx / (d || 1), 0, dz / (d || 1));
+    if (!z.T.jefe) z.aturdido = Math.max(z.aturdido, 0.45);
+    z.marcaT = tiempo + 5;
+    herir(z, (14 + oleada * 1.2) * (z.T.jefe ? 0.6 : 1), false, _d, 0.4, true, 'perro', 2);
+    ef.impacto(_p.set(z.g.position.x, z.g.position.y + 0.5, z.g.position.z), -_d.x, -_d.z, false);
+    if (!z.vivo) P.obj = null;
+  }
+  // pose: trote, mordisco y cola
+  P.fase += dt * (4 + P.vel * 2.2); const s = Math.sin(P.fase), mov = Math.min(1, P.vel / 3);
+  P.g.position.set(P.x, P.y, P.z); P.g.rotation.y = P.yaw;
+  P.patas[0].rotation.x = P.patas[3].rotation.x = s * 0.8 * mov; P.patas[1].rotation.x = P.patas[2].rotation.x = -s * 0.8 * mov;
+  P.cuerpo.position.y = 0.52 + Math.abs(Math.cos(P.fase)) * 0.06 * mov; P.cuerpo.rotation.x = P.mordT > 0.5 ? 0.25 : 0;
+  P.cab.rotation.x = P.mordT > 0.55 ? -0.5 : Math.sin(tiempo * 2) * 0.05; P.cola.rotation.y = Math.sin(tiempo * (P.obj ? 9 : 14)) * 0.6;
+  // marcas sobre los marcados
+  let k = 0; for (const z of zombis) { if (k >= marcas.length) break; if (z.vivo && z.marcaT > tiempo) { const m = marcas[k++]; m.visible = true; m.position.set(z.g.position.x, z.g.position.y + 2.15 * (z.esc || 1), z.g.position.z); m.material.opacity = Math.min(1, (z.marcaT - tiempo) * 0.8) * (0.7 + 0.3 * Math.sin(tiempo * 8)); } }
+  for (; k < marcas.length; k++) marcas[k].visible = false;
+}
+
+// v9.1: los que le están pegando al objetivo (ómnibus, parrilla, camioneta…) llevan una flecha roja arriba para sacárselos de encima
+let marcasObjN = 0;
+const marcasObj = Array.from({ length: 8 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: brilloTex('rgba(255,50,30,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, depthTest: false })); s.scale.set(0.9, 0.9, 1); s.renderOrder = 20; s.visible = false; scene.add(s); return s; });
+function marcarAtacantes() {
+  let k = 0;
+  if (OBJ.activo) for (const z of zombis) { if (k >= marcasObj.length) break; if (z.vivo && z.atacaObj) { const m = marcasObj[k++]; m.visible = true; m.position.set(z.g.position.x, z.g.position.y + 2.3 * (z.esc || 1), z.g.position.z); m.material.opacity = 0.75 + 0.25 * Math.sin(tiempo * 10); } }
+  for (marcasObjN = k; k < marcasObj.length; k++) marcasObj[k].visible = false;
+}
+
+// ---------- v9.1: eventos de oleada (apagón, temporal, carnaval zombi) ----------
+function iniciarEventoOla(conJefe) {
+  if (modoHist || modoPlay || oleada < 2 || (!modoInf && oleada >= OLEADAS_TOTAL)) return false;
+  let t = forzarEvento; forzarEvento = null;
+  if (!t) { if (EV_AUTO === false || Math.random() > (modoInf ? 0.3 : 0.33)) return false; const L = Object.keys(EVENTOS_OLA).filter(k => k !== ultEvento); t = L[Math.random() * L.length | 0]; }
+  eventoOla = ultEvento = t; clima.set(t, J.pos); climaT = 0;
+  const e = EVENTOS_OLA[t];
+  if (t === 'temporal') scene.fog.density = Math.max(MAPA.atmo.densidad, 0.0105);
+  if (conJefe) { aviso(e.nombre + ' · ' + e.sub); return true; } // con jefe: la presentación del jefe manda
+  mensaje(e.nombre, 'Oleada ' + oleada + ' · ' + e.sub, true);
+  if (t === 'apagon') sonido.apagon(); else if (t === 'temporal') sonido.trueno(); else sonido.murga();
+  sonido.oleada();
+  return true;
+}
+function terminarEventoOla(sobrevivio) {
+  const t = eventoOla; eventoOla = null; clima.set(null, J.pos);
+  scene.fog.density = modoInf && eventoInfAct === 'niebla' ? 0.012 : MAPA.atmo.densidad;
+  if (!sobrevivio || !t) return;
+  if (t === 'apagon') logro('apagon'); diario('evento');
+  const v = perfil.climas || (perfil.climas = []); if (!v.includes(t)) { v.push(t); guardarPerfil(perfil); }
+  if (Object.keys(EVENTOS_OLA).every(k => v.includes(k))) logro('climas');
+}
+function climaFrame(dt) {
+  if (clima.update(dt, tiempo, camera.position) === 'trueno') sonido.trueno();
+  if (!eventoOla || estado !== 'jugando') return;
+  if ((climaT -= dt) <= 0) {
+    if (eventoOla === 'temporal') { sonido.lluvia(); climaT = 1.1; }
+    else if (eventoOla === 'carnaval') { sonido.murga(); if (Math.random() < 0.5) setTimeout(() => sonido.bombo(), 400); climaT = 6 + Math.random() * 3; }
+    else climaT = 99;
+  }
+}
+
+// ---------- v9.1: zombis nuevos (murguista, surfista, hinchada) ----------
+function vestirNuevo(z) { // el arte sortea la ropa; acá se fuerza lo que identifica a cada tipo nuevo
+  const F = z.f, r = Math.random;
+  if (!z.T.jefe) { // v9.1: algunos ya vienen rotos de la calle (costillas, tripa, ojo colgando, tajos) y con la ropa en jirones
+    const g = GM(); F.faldon = !!z.faldonOk;
+    if (r() < 0.2 * g) F.hT1 = true; if (r() < 0.14 * g) F.hT2 = true; if (r() < 0.14 * g) F.hT3 = true; if (r() < 0.12 * g) F.ojoCol = true;
+    if (r() < 0.1 * g) F['hP' + (r() < 0.5 ? 0 : 1)] = true; if (r() < 0.1 * g) F['hB' + (r() < 0.5 ? 0 : 1)] = true;
+  }
+  if (z.tipo === 'murguista') { F.murga = true; F.tambor = true; F.gorra = F.pena = F.nac = F.bufanda = F.mochila = F.termo = F.chaleco = F.corbata = false; z.cPiel.setHex(0xe0dcd0); z.pelo.scale.setScalar(0.001); z.cAcc1.setHex([0xf0c020, 0x30c0a0, 0xe04080, 0xff7a20][r() * 4 | 0]); z.cAcc2.setHex([0x6a1a8a, 0x1a8a9a, 0xb01a1a][r() * 3 | 0]); z.cRemera.setHex(0x2a1a4a); z.cRasgon.copy(z.cRemera).multiplyScalar(0.45); }
+  else if (z.tipo === 'surfista') { F.gorra = F.pena = F.nac = F.bufanda = F.mochila = F.termo = F.chaleco = F.corbata = false; F.lentes = r() < 0.35; z.cRemera.setHex(0x14181c); z.cPant.setHex(0x14181c); z.cRasgon.copy(z.cRemera).multiplyScalar(0.6); z.cAcc1.setHex(0x20b0c0); }
+  else if (z.tipo === 'hincha') {
+    const pe = z.hinchaDe !== 'nac'; F.pena = pe; F.nac = !pe; F.bufanda = true; F.corbata = F.chaleco = F.mochila = false; F.barra = pe && z.lider; F.gorra = !F.barra && r() < 0.3; if (F.gorra || F.barra) z.pelo.scale.setScalar(0.001);
+    z.cRemera.setHex(pe ? 0xe0b818 : 0xe6e6ea); z.cAcc1.setHex(pe ? 0x121212 : 0x1a3a9a); z.cRasgon.copy(z.cRemera).multiplyScalar(0.45);
+  }
+}
+function hinchada(lider) { // la hinchada sale en bloque: el que trae la bandera y tres más, todos del mismo cuadro
+  const g = { vivos: 1, furiaT: 0, t0: 0 }, eq = Math.random() < 0.55 ? 'pena' : 'nac';
+  lider.grupo = g; lider.lider = true; lider.hinchaDe = eq; vestirNuevo(lider);
+  let vivos = 0; for (const o of zombis) vivos += o.vivo; const n = Math.max(0, Math.min(3, CAL[AJ.calidad].maxZ + 4 - vivos));
+  armandoHinchada = true;
+  for (let k = 0; k < n; k++) {
+    const o = spawn('hincha', false); if (!o) break;
+    const a = k / 3 * 6.28, x = lider.g.position.x + Math.cos(a) * 1.4, q = lider.g.position.z + Math.sin(a) * 1.4;
+    if (libre(x, q, 0.5)) { o.g.position.set(x, lider.g.position.y, q); o.sube = lider.sube; }
+    o.grupo = g; o.hinchaDe = eq; vestirNuevo(o); g.vivos++;
+  }
+  armandoHinchada = false;
+}
+function bomboMurga(z, p) {
+  sonido.bombo(); z.ataque = 0.35; ef.golpeSuelo(p, 2.2);
+  let aj = Math.atan2(J.pos.z - p.z, J.pos.x - p.x); if (aj < 0) aj += Math.PI * 2;
+  const o = jfx.onda(p.x, p.y, p.z, [(aj + 1.2 + Math.random() * 2) % (Math.PI * 2), 9, 9], 9, 10, 6, 0.6, 0xc050ff); o.murga = true;
+  for (const w of zombis) if (w.vivo && !w.T.jefe && w !== z && (w.g.position.x - p.x) ** 2 + (w.g.position.z - p.z) ** 2 < 100) w.ritmoT = tiempo + 3;
+  oir(p.x, p.z, 25);
+}
+
+// ---------- v9.1: lanzables (molotov de grappa y petardos de fin de año) ----------
+const lanzMano = new THREE.Group(); // la mano izquierda con la botella o la ristra, que entra, se arma y sale tirada
+{
+  const piel = MATS_MANO[0], puno = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.09), piel); lanzMano.add(puno);
+  const bot = new THREE.Group(); bot.name = 'molotov';
+  bot.add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.043, 0.15, 10), new THREE.MeshStandardMaterial({ color: 0x6a9a44, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.85 })));
+  { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.03, 0.08, 8), new THREE.MeshStandardMaterial({ color: 0x6a9a44, roughness: 0.12 })); c.position.y = 0.11; bot.add(c); }
+  { const t = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.06, 0.012), new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 1 })); t.position.set(0, 0.17, 0); t.rotation.z = 0.3; bot.add(t); }
+  { const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: brilloTex('rgba(255,150,40,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); fl.scale.setScalar(0.09); fl.position.y = 0.21; fl.name = 'llama'; bot.add(fl); }
+  bot.position.set(0, 0.07, 0); lanzMano.add(bot);
+  const ris = new THREE.Group(); ris.name = 'petardo'; const roj = new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.6 });
+  for (let k = 0; k < 5; k++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), roj); p.position.set((k - 2) * 0.022, 0.06 + Math.abs(k - 2) * -0.008, 0); p.rotation.z = (k - 2) * 0.12; ris.add(p); }
+  { const ch = new THREE.Sprite(new THREE.SpriteMaterial({ map: brilloTex('rgba(255,230,140,1)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); ch.scale.setScalar(0.06); ch.position.set(0.05, 0.11, 0); ch.name = 'chispa'; ris.add(ch); }
+  lanzMano.add(ris); lanzMano.visible = false; vmScene.add(lanzMano);
+}
+function lanzar() {
+  if (estado !== 'jugando' || lanzT > 0 || cambioT > 0) return;
+  let t = lanzSel; if (lanzN[t] <= 0) { const o = t === 'molotov' ? 'petardo' : 'molotov'; if (lanzN[o] > 0) t = o; else { aviso('No te quedan lanzables'); sonido.vacio(); return; } }
+  if (!(modoPlay && cfgPlay.municion)) lanzN[t]--;
+  lanzTipo = t; lanzT = LANZ_T; lanzSalio = false; cdArma = Math.max(cdArma, LANZ_T * 0.8); cargaT = 0; cargaLista = false;
+  if (t === 'petardo') sonido.mecha(); else sonido.fuego(); hudLanz();
+}
+function cambiarLanz() { lanzSel = lanzSel === 'molotov' ? 'petardo' : 'molotov'; sonido.clic(); aviso(lanzSel === 'molotov' ? 'Molotov de grappa' : 'Petardos de fin de año'); hudLanz(); }
+const _lf = new THREE.Vector3();
+function soltarLanzable(t) {
+  ojoJugador(_o, _f, _r, _u); rayo(_o, _f, 24, golpes, 1); const ob = rayoObstaculos(_o, _f, 24);
+  let d = Math.min(22, ob.t); if (golpes.length && golpes[0].t < d) d = golpes[0].t; d = Math.max(3, d);
+  _lf.copy(_o).addScaledVector(_f, d); const yp = pisoEn(_lf.x, _lf.z); if (_lf.y < yp || J.pitch < 0.05) _lf.y = yp;
+  _u2.copy(_o).addScaledVector(_r, -0.18).addScaledVector(_u, -0.05).addScaledVector(_f, 0.5);
+  ef.lanzar(t, _u2, _lf, Math.max(0.4, Math.hypot(_lf.x - _u2.x, _lf.z - _u2.z) / 17), 0, t === 'molotov' ? 3.4 : 4.5, yp, true, 14);
+  sumaArma(t, 'tiros'); sonido.swing(); vibrar(15);
+}
+function simLanz(dt) {
+  if (lanzT > 0) { lanzT -= dt; if (!lanzSalio && lanzT < LANZ_T * 0.45) { lanzSalio = true; soltarLanzable(lanzTipo); } }
+  for (let i = ristras.length - 1; i >= 0; i--) {
+    const r = ristras[i]; if ((r.t -= dt) > 0) continue;
+    r.n--; r.t = 0.09 + Math.random() * 0.13;
+    const x = r.x + (Math.random() - .5) * 1.4, zz = r.z + (Math.random() - .5) * 1.4; ef.estallido(x, r.y + 0.15, zz); sonido.petardo();
+    const R = r.n === 0 ? 5.5 : 4.2; // el último es el más grande
+    for (const z of zombis) {
+      if (!z.vivo) continue; const dx = z.g.position.x - x, dz = z.g.position.z - zz, d = Math.hypot(dx, dz); if (d > R) continue;
+      _d.set(dx / (d || 1), 0, dz / (d || 1));
+      if (!z.T.jefe) { z.aturdido = Math.max(z.aturdido, 1.8); z.prep = 0; z.kb.x += _d.x * (r.n === 0 ? 9 : 4); z.kb.z += _d.z * (r.n === 0 ? 9 : 4); if (!r.aturdidos.has(z)) diario('petardo'); r.aturdidos.add(z); }
+      herir(z, r.n === 0 ? 14 : 3, false, _d, 0.4, false, 'petardo', 1);
+    }
+    const dj = Math.hypot(J.pos.x - x, J.pos.z - zz); if (dj < 9) shake = Math.max(shake, 0.25 * (1 - dj / 9));
+    if (r.n <= 0) { if (r.aturdidos.size >= 6) logro('findeano'); ristras.splice(i, 1); }
+  }
+}
+function animarLanz() {
+  if (lanzT <= 0) { lanzMano.visible = false; return; }
+  const q = 1 - lanzT / LANZ_T; lanzMano.visible = q < 0.62;
+  lanzMano.getObjectByName('molotov').visible = lanzTipo === 'molotov'; lanzMano.getObjectByName('petardo').visible = lanzTipo === 'petardo';
+  // sube desde abajo a la izquierda (0-0,3), se arma atrás (0,3-0,5) y sale para adelante (0,5-0,62)
+  const e = q < 0.3 ? q / 0.3 : 1, at = q < 0.3 ? 0 : q < 0.5 ? (q - 0.3) / 0.2 : 1 - (q - 0.5) / 0.12 * 1.6, ad = q < 0.5 ? 0 : (q - 0.5) / 0.12;
+  const k = Math.min(1, aspecto / 1.3) * 0.55 + 0.45;
+  lanzMano.position.set(-0.24 * k + ad * 0.12, -0.42 + e * 0.3 + at * 0.06 + ad * 0.08, -0.5 + at * 0.1 - ad * 0.35);
+  lanzMano.rotation.set(-0.3 - at * 0.6 + ad * 1.2, 0.2, 0.25 - at * 0.2);
+  const fl = lanzMano.getObjectByName('llama'); fl.scale.setScalar(0.08 + Math.random() * 0.03);
+}
+const ICO_L = { valla: '<svg viewBox="0 0 24 24"><rect x="1" y="6" width="22" height="5" fill="#ff6a10"/><rect x="1" y="13" width="22" height="5" fill="#f4f1ea"/><path d="M4 4v18M20 4v18" stroke="#8a8f96" stroke-width="2"/></svg>', molotov: '<svg viewBox="0 0 16 24"><path d="M6 2h4v6l3 3v11H3V11l3-3z" fill="#6a9a44" stroke="#1c2a10"/><path d="M7 0q2 1 1 3" stroke="#ffb040" fill="none" stroke-width="2"/></svg>', petardo: '<svg viewBox="0 0 24 24"><g fill="#d8202a" stroke="#400"><rect x="2" y="8" width="4" height="14"/><rect x="8" y="6" width="4" height="16"/><rect x="14" y="8" width="4" height="14"/></g><path d="M10 6q4-5 8-2" stroke="#e8d8a0" fill="none"/><circle cx="19" cy="3" r="2" fill="#ffe080"/></svg>' };
+function hudLanz() {
+  const el = $('lanz'); if (!el) return;
+  el.innerHTML = ['molotov', 'petardo'].map(t => `<span class="${t === lanzSel ? 'sel' : ''}${lanzN[t] ? '' : ' cero'}" data-l="${t}">${ICO_L[t]}<b>${lanzN[t]}</b></span>`).join('') + (vallasN ? `<span class="valla" data-v="1" title="Poner valla (B)">${ICO_L.valla}<b>${vallasN}</b></span>` : '');
+}
+$('lanz').addEventListener('click', e => { if (e.target.closest('[data-v]')) { ponerValla(); return; } const s = e.target.closest('[data-l]'); if (s && s.dataset.l !== lanzSel) cambiarLanz(); });
 
 // ---------- v9: skins de armas ----------
 const SKIN_REQ = {
@@ -2786,7 +3310,7 @@ function pintarArmeria() {
     b.addEventListener('click', () => { sonido.clic(); perfil.skins.equip[armeriaVer] = s.id; guardarPerfil(perfil); aplicarSkin(armeriaVer); pintarArmeria(); armarBarra(); });
     G.appendChild(b);
   }
-  $('arm-titulo').textContent = BASE(armeriaVer).nombre;
+  $('arm-titulo').textContent = BASE(armeriaVer).nombre; pintarPinta();
   $('arm-cuenta').textContent = `${SKINS.filter(s => skinLibre(s.id)).length} de ${SKINS.length} skins desbloqueadas`;
 }
 function previewArmeria(t) { // el arma de verdad, en 3D, girando a la derecha del menú (misma escena del arma en primera persona)
@@ -2817,7 +3341,7 @@ function finContra() {
 clic('b-contra', () => { modoPlay = false; if (modoInf) { modoInf = false; recalcInf(); } jugar(true); });
 renderer.info.autoReset = true;
 aplicarCalidad(); pintarAjustes(); setVolumen();
-reiniciar(); estado = 'inicio'; poblarMenu(); mostrarRecord();
+aplicarPinta(); reiniciar(); estado = 'inicio'; poblarMenu(); mostrarRecord();
 requestAnimationFrame(bucle);
 // v8: precalentar shaders en el menú (efectos, jefes, proyectiles y armas están ocultos y si no se compilarían en el primer disparo o la primera explosión: tirón)
 function precalentar() {
@@ -2850,7 +3374,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') { /* actuali
 }
 
 // ganchos para las pruebas automáticas
-window.__rz = { get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
+window.__rz = { soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
   /* v9 */ get culata() { return culataT; }, set mira(v) { apuntando = !!v; }, get mira() { return apuntando; }, get ads() { return adsK; }, get carga() { return { t: cargaT, lista: cargaLista }; }, get golpe() { return { ...golpeAct, paso: comboPaso, swingT, swingTot }; },
   ponerNivel(id, k, n) { (niveles[id] || (niveles[id] = {}))[k] = n; }, get fov() { return camera.fov; },
   get estado() { return estado; }, get oleada() { return oleada; }, set oleada(v) { oleada = v; }, get puntos() { return puntos; }, get bajas() { return bajas; },
@@ -2902,7 +3426,7 @@ window.__rz = { get modelos() { return modelos; }, get estela() { return { v: es
   set fuego(v) { disparando = v; }, get armaLista() { return cambioT <= 0 && cdArma <= 0 && recargaT <= 0; }, /* pruebas: el arma terminó de cambiar/recargar */ recargar, ciclarArma, pausar, seguir, jugar, aMenu, cerrarTienda, abrirTienda,
   tab(t) { tab = t; pintarTienda(); },
   saltarA(n) { // salta a la oleada n (para probar jefes); limpia lo que haya
-    for (const z of zombis) if (z.vivo) { z.vivo = false; z.muerteT = 4.9; } porSalir = 0; jefe = null; jefePendiente = null; $('jefe').classList.add('oculto'); jfx.limpiar();
+    for (const z of zombis) if (z.vivo) { z.vivo = false; z.muerteT = 4.9; } porSalir = 0; jefe = null; jefePendiente = null; $('jefe').classList.add('oculto'); jfx.limpiar(); if (eventoOla) terminarEventoOla(false);
     oleada = n - 1; descanso = 0.05; tiendaT = 0; if (estado === 'tienda') { ocultar('tienda'); estado = 'jugando'; }
   },
   jefeYa(tipo) { const z = spawn(tipo, true); if (!z) return null; jefe = z; z.sube = false; initJefe(z); $('jefe').classList.remove('oculto'); $('jefe-nombre').textContent = TIPOS[tipo].nombre; hudJefe(true); presentarJefe(tipo); window.__rzZ = z; return true; },

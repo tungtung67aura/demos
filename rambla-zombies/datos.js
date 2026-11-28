@@ -10,7 +10,10 @@ export function mezcla(n) {
     escupidor: n >= 3 ? 1 + n * 0.35 : 0,
     explosivo: n >= 4 ? 1 + n * 0.35 : 0,
     tanque: n >= 4 ? 0.5 + n * 0.25 : 0,
-    griton: n >= 3 ? 0.6 + n * 0.2 : 0
+    griton: n >= 3 ? 0.6 + n * 0.2 : 0,
+    surfista: n >= 3 ? 0.6 + n * 0.25 : 0,     // v9.1
+    murguista: n >= 4 ? 0.4 + n * 0.15 : 0,
+    hincha: n >= 5 ? 0.3 + n * 0.1 : 0         // sale de a cuatro
   };
 }
 export function cantidad(n) {
@@ -19,7 +22,7 @@ export function cantidad(n) {
   return 6 + n * 3;
 }
 // v8: siete jefes en la campaña (los textos de presentación están en jefes.js)
-export const JEFES = { 3: 'anzuelo', 5: 'patovica', 6: 'garrafero', 7: 'bengala', 8: 'lubolo', 9: 'tablado', 10: 'cerro' };
+export const JEFES = { 3: 'anzuelo', 4: 'cuidacoches', 5: 'patovica', 6: 'garrafero', 7: 'bengala', 8: 'lubolo', 9: 'tablado', 10: 'cerro' };
 
 // mejoras de armas: 3 niveles cada una
 export const MEJORAS = {
@@ -36,7 +39,11 @@ export const precioMejora = (arma, clave, nivel) => Math.round(MEJORAS[clave].ba
 export const EQUIPO = [
   { id: 'chaleco', nombre: 'Chaleco', desc: '+50 de blindaje (máx. 100). Frena el 60% del daño.', precio: 150 },
   { id: 'chivito', nombre: 'Chivito al pan', desc: 'Vida completa. Con huevo y todo.', precio: 90 },
-  { id: 'balas', nombre: 'Cajón de balas', desc: 'Llena la reserva de todas tus armas.', precio: 60 }
+  { id: 'balas', nombre: 'Cajón de balas', desc: 'Llena la reserva de todas tus armas.', precio: 60 },
+  { id: 'molotov', nombre: 'Molotov de grappa', desc: 'Botella con trapo prendido: deja un charco de fuego 7 s. Máx. 3.', precio: 70 },
+  { id: 'valla', nombre: 'Valla de obra', desc: 'De la Intendencia: la ponés con B (mando: cruceta ↓, táctil: tocá el ícono) y los frena hasta que la rompen. Máx. 5.', precio: 35 },
+  { id: 'perro', nombre: 'Cimarrón', desc: 'Perro cimarrón compañero: corre al zombi más cercano, lo muerde, lo frena y lo marca (+25% de daño). Toda la partida.', precio: 220 },
+  { id: 'petardo', nombre: 'Ristra de petardos', desc: 'De fin de año: aturde y desparrama a los que estén cerca, y llama a la horda. Máx. 4.', precio: 45 }
 ];
 
 export const VENTAJAS = [
@@ -47,7 +54,7 @@ export const VENTAJAS = [
   { id: 'corazon', nombre: 'Corazón de tablado', desc: '+25 de vida máxima.', precio: 400 }
 ];
 
-export const PESOS = { normal: 10, corredor: 14, gateador: 12, escupidor: 20, explosivo: 18, tanque: 40, griton: 16, patovica: 300, cerro: 1000, anzuelo: 220, garrafero: 360, bengala: 420, lubolo: 520, tablado: 650 };
+export const PESOS = { normal: 10, corredor: 14, gateador: 12, escupidor: 20, explosivo: 18, tanque: 40, griton: 16, surfista: 18, murguista: 22, hincha: 12, cuidacoches: 380, patovica: 300, cerro: 1000, anzuelo: 220, garrafero: 360, bengala: 420, lubolo: 520, tablado: 650 };
 
 export const LOGROS = [
   { id: 'primera', nombre: 'Primera sangre', desc: 'Matá tu primer zombi.' },
@@ -61,6 +68,14 @@ export const LOGROS = [
   { id: 'bengala', nombre: 'Se apagó la tribuna', desc: 'Derrotá al Bengala.' },
   { id: 'lubolo', nombre: 'Fin de la llamada', desc: 'Derrotá al Lubolo Mayor.' },
   { id: 'tablado', nombre: 'Bajó el telón', desc: 'Derrotá a Don Tablado.' },
+  { id: 'cuidacoches', nombre: 'Estacionamiento libre', desc: 'Derrotá al Cuidacoches.' },
+  { id: 'muralla', nombre: 'Muralla de la Ciudad Vieja', desc: 'Tené 5 vallas de obra paradas a la vez.' },
+  { id: 'diario', nombre: 'Laburante', desc: 'Cumplí los tres desafíos del día.' },
+  { id: 'diario3', nombre: 'Como reloj', desc: 'Cumplí los desafíos del día en tres días distintos.' },
+  { id: 'perro', nombre: 'El mejor amigo', desc: 'Cimarrón liquidó a 25 zombis en una partida.' },
+  { id: 'apagon', nombre: 'Ni UTE te salva', desc: 'Sobreviví a una oleada con apagón.' },
+  { id: 'climas', nombre: 'Cuatro estaciones en un día', desc: 'Sobreviví a un apagón, un temporal y un carnaval zombi.' },
+  { id: 'hinchada', nombre: 'Se vació la tribuna', desc: 'Liquidá a una hinchada entera en menos de 6 segundos.' },
   { id: 'barrio', nombre: 'Barrio limpio', desc: 'Derrotá a los siete jefes (en cualquier partida).' },
   { id: 'amanecer', nombre: 'Amaneció', desc: 'Sobreviví hasta el amanecer.' },
   { id: 'sarten', nombre: 'Cocinero', desc: '15 bajas con la sartén en una partida.' },
@@ -69,7 +84,9 @@ export const LOGROS = [
   { id: 'perfecta', nombre: 'Ni un rasguño', desc: 'Una oleada entera sin recibir daño.' },
   { id: 'arsenal', nombre: 'Arsenal completo', desc: 'Tené todas las armas en una partida.' },
   { id: 'vip', nombre: 'Cliente VIP', desc: 'Gastá 3000 pesos en una partida.' },
-  { id: 'pesadilla', nombre: 'Noche de terror', desc: 'Ganá en modo Pesadilla.' }
+  { id: 'pesadilla', nombre: 'Noche de terror', desc: 'Ganá en modo Pesadilla.' },
+  { id: 'asado', nombre: 'Asado de zombis', desc: 'Matá 5 zombis con fuego de molotov en una partida.' },
+  { id: 'findeano', nombre: 'Fin de año en la rambla', desc: 'Aturdí a 6 zombis con una sola ristra de petardos.' }
 ];
 
 const CLAVE = 'rz-perfil';
