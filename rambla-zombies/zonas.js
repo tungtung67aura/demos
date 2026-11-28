@@ -161,7 +161,7 @@ export function crearZonas(scene) {
   cerrar();
   return {
     colisiones: col,
-    mostrar(id) { for (const k in grupos) grupos[k].visible = k === id; },
+    mostrar(id) { for (const k in grupos) grupos[k].visible = id === '*' || k === id; },
     update(t) { if (haz && grupos.faro.visible) { haz.rotation.y = t * 0.55; brilloFaro.material.opacity = 0.35 + 0.65 * Math.pow(Math.abs(Math.cos(t * 0.55)), 6); } }
   };
 }

@@ -87,6 +87,7 @@
   <div class="menu">
     <button id="b-jugar" class="pri">¡Dale, a matar zombis!</button>
     <button id="b-historia" class="sec hist">📻 Modo Historia</button>
+    <button id="b-mvd" class="sec mvd">🗺 Solo en MVD</button>
     <button id="b-contra" class="sec contra">⏱ Contrarreloj</button>
     <button id="b-infinito" class="sec inf">♾ Modo Infinito</button>
     <button id="b-play" class="sec play">🧪 Playground</button>
@@ -141,6 +142,7 @@
 <div id="hist-obj"><b id="ho-titulo"></b><small id="ho-sub"></small><div id="ho-barra"><div id="ho-rel"></div></div></div>
 <div id="hist-flecha"><svg viewBox="0 0 40 40"><path d="M20 3 L34 30 L20 23 L6 30 Z"/></svg><span></span></div>
 <button id="hist-usar" class="oculto"></button>
+<div id="mvd-hud" class="oculto"><div id="mvd-brujula"><div id="mvd-cinta"></div><u></u></div><canvas id="mvd-mapa" width="150" height="150"></canvas><div id="mvd-inv"></div></div>
 
 <div id="controles" class="pantalla panel oculto">
   <h2>Controles</h2>
@@ -193,6 +195,7 @@
     <button id="b-ajustes2" class="sec">Ajustes</button>
     <button id="b-como2" class="sec">Cómo se juega</button>
     <button id="b-controles2" class="sec">Controles</button>
+    <button id="b-notas2" class="sec oculto">📜 Notas (N)</button>
     <button id="b-salir" class="sec">Abandonar</button>
   </div>
   <div id="pausa-mando" class="ayuda-mando"></div>
@@ -209,6 +212,19 @@
     <div id="tienda-estado"></div>
     <button id="b-seguir-ola" class="pri">Siguiente oleada »</button>
   </div>
+</div>
+
+<div id="mvd" class="pantalla panel oculto">
+  <h2>🗺 Solo en MVD</h2>
+  <p class="sub">Mundo abierto de Pocitos a Punta Carretas. Entrá a los locales, revisá todo, leé lo que dejaron los que pasaron antes.<br>Juntá la llave, la nafta y la carta y llegá al pesquero rojo del muelle del Buceo. De noche salen muchos más.</p>
+  <p id="mvd-info" class="nota"></p>
+  <div class="menu"><button id="b-mvd-seguir" class="pri">Continuar partida</button><button id="b-mvd-nueva" class="pri">Nueva partida</button><button id="b-mvd-notas" class="sec">📜 Notas encontradas</button><button id="b-mvd-volver" class="sec">Volver</button></div>
+</div>
+
+<div id="notas" class="pantalla panel oculto">
+  <h2>📜 Notas de sobrevivientes</h2>
+  <div id="notas-caja"><div id="notas-lista"></div><div id="notas-texto"></div></div>
+  <div class="menu"><button id="b-notas-volver" class="pri">Volver</button></div>
 </div>
 
 <div id="infinito" class="pantalla panel oculto">

@@ -85,12 +85,14 @@ export const SKINS = [
   { id: 'carnaval', nombre: 'Carnaval', desc: 'Lentejuelas, papel picado y brillo de tablado.', color: '#c040d0', req: '8 logros' },
   { id: 'monte', nombre: 'Monte criollo', desc: 'Camuflaje de eucaliptos y pasto seco.', color: '#5a6a38', req: 'Contrarreloj: 60 zombis' },
   { id: 'oxidada', nombre: 'Apocalíptica', desc: 'Óxido, sangre seca y cinta de embalar.', color: '#8a4a22', req: 'Ganá la campaña' },
-  { id: 'oro', nombre: 'Oro de la Ciudad Vieja', desc: 'Toda dorada. Para el que terminó la noche.', color: '#e8b830', req: 'Terminá el Modo Historia' }
+  { id: 'oro', nombre: 'Oro de la Ciudad Vieja', desc: 'Toda dorada. Para el que terminó la noche.', color: '#e8b830', req: 'Terminá el Modo Historia' },
+  { id: 'plata', nombre: 'Plata del Cerro', desc: 'Plata vieja con un sol grabado, encontrada en una celda de la comisaría.', color: '#c8ccd4', req: 'Solo en MVD: un secreto' }
 ];
 const CUERPO_ARMA = [0, 1, 2, 3, 4, 5, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19]; // celdas que se repintan (no: piel 6, manga 7, chorizo 11, bizcocho 12)
 const METALES = new Set([0, 1, 13, 14, 19]);
 function tenir(c, col, modo = 'color', a = 1) { c.globalCompositeOperation = modo; c.globalAlpha = a; c.fillStyle = col; c.fillRect(0, 0, CEL, CEL); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
 const PINTA_SKIN = {
+  plata(c, r) { tenir(c, '#c8ccd4', 'color', 1); tenir(c, '#f4f6fa', 'soft-light', 0.7); tenir(c, '#5a606a', 'multiply', 0.2); if (!METALES.has(r)) { c.strokeStyle = 'rgba(60,66,80,0.5)'; c.lineWidth = 2; for (let y = 16; y < CEL; y += 36) { c.beginPath(); c.moveTo(0, y); for (let x = 0; x <= CEL; x += 16) c.lineTo(x, y + Math.sin(x * 0.08 + y) * 5); c.stroke(); } } else { c.strokeStyle = 'rgba(255,214,80,0.7)'; c.lineWidth = 3; c.beginPath(); c.arc(128, 128, 28, 0, 6.3); c.stroke(); } puntos(c, 900, 200, 255, 0.25); },
   celeste(c, r) { tenir(c, '#5fb2e6', 'color', 0.95); tenir(c, '#9ad0f2', 'soft-light', 0.6); if (!METALES.has(r)) for (let i = 0; i < 5; i++) { c.fillStyle = 'rgba(250,250,255,0.85)'; c.fillRect(0, i * 52 + 14, CEL, 20); }
     else { c.strokeStyle = 'rgba(255,214,80,0.8)'; c.lineWidth = 3; c.beginPath(); c.arc(128, 128, 30, 0, 6.3); c.stroke(); for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; c.beginPath(); c.moveTo(128 + Math.cos(a) * 36, 128 + Math.sin(a) * 36); c.lineTo(128 + Math.cos(a) * (k % 2 ? 50 : 58), 128 + Math.sin(a) * (k % 2 ? 50 : 58)); c.stroke(); } } },
   aurinegro(c) { tenir(c, '#1a1a1a', 'multiply', 0.7); for (let x = 0; x < CEL; x += 64) { c.fillStyle = 'rgba(245,196,0,0.92)'; c.fillRect(x, 0, 32, CEL); } tenir(c, '#000', 'source-over', 0); puntos(c, 900, 0, 60, 0.25); },

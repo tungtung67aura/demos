@@ -284,7 +284,7 @@ export function crearBarrio(scene) {
   let mapa = 'rambla';
   return {
     colisiones: col,
-    mostrar(id) { mapa = id === 'puerto' ? 'rambla' : id; for (const k in G) G[k].visible = k === mapa; },
+    mostrar(id) { mapa = id === 'puerto' ? 'rambla' : id; for (const k in G) G[k].visible = id === '*' || k === mapa; },
     update(t, dt) {
       for (let k = 0; k < nH; k++) {
         vida[k] += dt * 0.28; if (vida[k] > 1) vida[k] -= 1;
