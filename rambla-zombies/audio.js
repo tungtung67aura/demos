@@ -114,6 +114,21 @@ export const sonido = {
   dolor() { tono({ f: 220, f2: 90, dur: 0.25, vol: 0.5, tipo: 'triangle' }); ruido({ dur: 0.15, f: 400, vol: 0.5 }); },
   agarrar() { tono({ f: 660, dur: 0.08, vol: 0.3, tipo: 'square' }); tono({ f: 990, dur: 0.12, vol: 0.3, tipo: 'square', delay: 0.08 }); },
   oleada() { [220, 277, 330, 440].forEach((f, i) => tono({ f, dur: 0.5, vol: 0.2, tipo: 'sawtooth', delay: i * 0.12 })); },
+  sirena(vol = 0.08) { for (let i = 0; i < 3; i++) { tono({ f: 620, f2: 940, dur: 0.9, vol, tipo: 'triangle', delay: i * 1.8 }); tono({ f: 940, f2: 620, dur: 0.9, vol, tipo: 'triangle', delay: i * 1.8 + 0.9 }); } },
+  radio() { ruido({ dur: 0.35, f: 2400, tipo: 'bandpass', q: 1.5, vol: 0.18 }); tono({ f: 1250, dur: 0.06, vol: 0.05, tipo: 'square', delay: 0.3 }); },
+  estatica() { ruido({ dur: 1.4, f: 3000, tipo: 'bandpass', q: 0.8, vol: 0.22 }); },
+  perro(vol = 0.06) { const k = vr(1, 0.15); for (let i = 0; i < 2 + (Math.random() * 2 | 0); i++) { tono({ f: 520 * k, f2: 300 * k, dur: 0.13, vol, tipo: 'sawtooth', delay: i * 0.32 }); ruido({ dur: 0.1, f: 900, tipo: 'bandpass', q: 2, vol: vol * 1.5, delay: i * 0.32 }); } },
+  gemido(vol = 0.07) { const f = vr(150, 0.2); tono({ f, f2: f * 0.7, dur: 1.3, vol, tipo: 'sawtooth', a: 0.25 }); tono({ f: f * 1.5, f2: f, dur: 1.1, vol: vol * 0.5, tipo: 'triangle', a: 0.3 }); },
+  campanita() { tono({ f: 1568, dur: 0.5, vol: 0.09 }); tono({ f: 2093, dur: 0.6, vol: 0.07, delay: 0.12 }); },
+  despertar() { tono({ f: 80, f2: 50, dur: 1.2, vol: 0.25, tipo: 'sine' }); ruido({ dur: 0.8, f: 300, vol: 0.2, delay: 0.1 }); },
+  viento(on) {
+    if (!ctx) return;
+    if (on && !this._v) { const s = ctx.createBufferSource(); s.buffer = ruidoBuf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 380; f.Q.value = 0.6;
+      const g = ctx.createGain(); g.gain.value = 0.05; const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13; const lg = ctx.createGain(); lg.gain.value = 0.03; lfo.connect(lg).connect(g.gain);
+      const lf2 = ctx.createOscillator(); lf2.frequency.value = 0.07; const l2 = ctx.createGain(); l2.gain.value = 160; lf2.connect(l2).connect(f.frequency);
+      s.connect(f).connect(g).connect(sfx); s.start(); lfo.start(); lf2.start(); this._v = [s, lfo, lf2, g]; }
+    else if (!on && this._v) { for (const n of this._v.slice(0, 3)) try { n.stop(); } catch (e) { } this._v = null; }
+  },
   noche() { [110, 92, 73].forEach((f, i) => tono({ f, dur: 0.7, vol: 0.16, tipo: 'sine', delay: i * 0.18 })); ruido({ dur: 0.5, f: 180, vol: 0.18, delay: 0.05 }); },
   amanecer() { [330, 392, 523].forEach((f, i) => tono({ f, dur: 0.45, vol: 0.12, tipo: 'sine', delay: i * 0.14 })); },
   explosion() {

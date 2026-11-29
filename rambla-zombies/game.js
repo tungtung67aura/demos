@@ -198,6 +198,7 @@ let armaSel = 'pistola', tiene = new Set(), cargador = {}, reserva = {}, niveles
 let cdArma = 0, recargaT = 0, recargaTotal = 1, cambioT = 0, swingT = 0, swingHecho = true, disparando = false, autoDisparo = false;
 /* v9.1: lanzables */ const LANZ = { molotov: { nombre: 'Molotov', max: 3 }, petardo: { nombre: 'Petardos', max: 4 } }, LANZ_T = 0.55; let lanzSel = 'molotov', lanzT = 0, lanzTipo = null, lanzSalio = true; const lanzN = { molotov: 0, petardo: 0 }, ristras = []; let modoContra = false, contraT = 0, contraOla = 0, armeriaVer = null; /* v9: contrarreloj y armería */
 let modoHist = false, mapaHist = null, hist = null, histCap = null, camEscV = null; /* v9: modo historia */
+const _sodio = new THREE.Color(0x3a2a20), _cieloMVD = new THREE.Color(0x10121c);
 let mvdEsc = null, mvdPlaza = null, mvdTiroT = 0, mvdNpcAviso = 0;
 let modoMVD = false, mvdRun = null, mvdCerca = null, mvdHudT = 0, mvdGuardT = 0, mvdNoche = null, mvdZona = '', mvdLocal = null, mvdDesdeNota = false, mvdSpawnT = 0;
 const MVD_CICLO = 240, MVD_NOCHE = 100; // arranca de noche; 100 s de noche, 140 s de día
@@ -2389,7 +2390,7 @@ function seguir() {
   if (!movil) pedirLock();
 }
 function aMenu() {
-  if (modoMVD) { mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
+  if (modoMVD) { sonido.viento(false); if (mvdIntro) terminarIntro(true); mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
   if (modoInf && oleada > 1 && estado !== 'fin' && estado !== 'inicio') cerrarPartida(false); /* Infinito: salir también cuenta la marca */
   telon(() => {
     estado = 'inicio'; modoPlay = false; modoContra = false; revisarSkins(); if (modoHist) { modoHist = false; mapaHist = null; histCap = null; hist.limpiar(); camEscV = null; } PANTALLAS.forEach(ocultar); mostrar('inicio'); pintarMapas();
@@ -2849,6 +2850,7 @@ function cuadro(ahora, sinRender) {
   camera.position.set(cx, cy + 1.65 + Math.sin(J.bob * 2) * 0.03 * J.mov, cz);
   const mar = mareoT > 0 ? Math.min(1, mareoT) * 0.06 : 0; /* v9.1: aturdido por el bombo */
   if (mvdEsc) animEscape(dt);
+  if (mvdIntro) animIntro(dt);
   if (camEscV) { camera.position.copy(camEscV.pos); camera.rotation.set(camEscV.pitch, camEscV.yaw, 0); } else
   camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 5.3) * mar * 0.5, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 3.1) * mar, camGolpeR + (Math.random() - .5) * shake * 0.03 + Math.sin(tiempo * 4.2) * mar);
   luzJugador.intensity = flashT > 0 ? 40 : 3.5 + CLIMA.oscuro * 9; luzJugador.distance = 16 + CLIMA.oscuro * 6; // v9.1: en el apagón, linterna del celu
@@ -2861,6 +2863,7 @@ function cuadro(ahora, sinRender) {
   gSangre.attributes.position.needsUpdate = true;
   animarArma(dt); efectosArma(dt);
   mundo.update(ahora / 1000, dt, renderer, J.pos);
+  if (modoMVD) { const k = 1 - mundo.alba; scene.fog.color.lerp(_sodio, 0.42 * k); scene.background.lerp(_cieloMVD, 0.3 * k); }
   const cCPU = performance.now() - c0;
   perfSim[perfI] = cSim; perfCPU[perfI] = cCPU; perfPasos[perfI] = pasos; perfI = (perfI + 1) % NPERF; if (perfN < NPERF) perfN++;
   if (estado === 'jugando') adaptar(cSim, dt);
@@ -3420,11 +3423,14 @@ function jugarMVD(continuar) {
     J.pos.y = pisoEn(J.pos.x, J.pos.z); J.vidaMax = R.vidaMax; J.vida = R.vida; J.blindaje = R.blindaje;
     tiene = new Set(R.tiene); for (const id in R.res) reserva[id] = R.res[id]; lanzN.molotov = R.lanz.molotov; lanzN.petardo = R.lanz.petardo; vallasN = R.vallas; hudLanz();
     armaSel = ''; elegirArma(tiene.has('pistola') ? 'pistola' : [...tiene][0], true); armarBarra();
-    if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } pesos = R.pesos; mvdEsc = null; camEscV = null; mvdPlaza = null; mvdRefT = 18; $('franjas').classList.remove('on');
+    if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } pesos = R.pesos; mvdEsc = null; camEscV = null; mvdPlaza = null; mvdRefT = R.x === null ? 50 : 18; $('franjas').classList.remove('on');
     for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
     mvdNoche = null; mvdZona = ''; mvdLocal = null; mvdCerca = null; mvdGuardT = 0; mvdSpawnT = 0; bajas = R.bajas || 0;
     colocarZombisMVD(R); mundo.setAlba(nocheDe(R.t) ? 0 : 0.9);
-    mensaje('Solo en MVD', R.x === null ? 'Cayó la noche en el barrio. Juntá la llave, la nafta y el salvoconducto y andá al furgón del Flaco, en el portón norte.' : 'Seguís donde lo dejaste. Día ' + diasDe(R.t) + ' · ' + R.piezas.length + '/3 piezas', false);
+    if (R.guia === undefined) R.guia = R.x === null ? 0 : 3;
+    sonido.viento(true); mvdAmbT = 4; mvdObjTxt = '';
+    if (R.x === null && !R.introVista) empezarIntro();
+    else mensaje('Solo en MVD', 'Seguís donde lo dejaste. Día ' + diasDe(R.t) + ' · ' + R.piezas.length + '/3 piezas', false, 2.6);
     hud(); revisarGiro();
   });
 }
@@ -3448,17 +3454,25 @@ function colocarZombisMVD(R) {
 }
 let mvdRefT = 18;
 function simMVD(dt) {
-  const R = mvdRun; R.t += dt;
+  const R = mvdRun;
+  if (mvdIntro) { const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.vida = J.vidaMax; disparando = false; mvd.update(tiempo, dt, camera.position.x, camera.position.z, true); return; }
+  R.t += dt;
   const zn = mvd.zona(J.pos.x, J.pos.z), noche = nocheDe(R.t);
   if (noche !== mvdNoche) {
     if (mvdNoche !== null) {
       if (noche) { R.refNoche = 0; mvdRefT = 16 + Math.random() * 10; mensaje('Cae la noche', 'Día ' + diasDe(R.t) + '. Se oyen pasos en las alcantarillas.', true, 2.0); sonido.noche ? sonido.noche() : sonido.oleada(); }
       else { mensaje('Amanece', 'Día ' + diasDe(R.t) + '. Se calman un poco. Aprovechá.', false, 2.0); sonido.amanecer ? sonido.amanecer() : sonido.oleada(); }
     }
+    if (mvdNoche !== null) { const f = $('fundido'); f.className = ''; void f.offsetWidth; f.className = noche ? 'noche' : 'dia'; }
     mvdNoche = noche; mundo.setAlba(noche ? 0 : 0.9); hud();
   }
   if (zn.nombre !== mvdZona) { if (mvdZona) aviso(zn.nombre); mvdZona = zn.nombre; hud(); }
-  const L = mvd.adentroDe(J.pos.x, J.pos.z); if (L !== mvdLocal) { if (L) aviso(L.nombre); mvdLocal = L; }
+  const L = mvd.adentroDe(J.pos.x, J.pos.z); if (L !== mvdLocal) { if (L) { aviso(L.nombre); if (mvdLocal === null || mvdLocal !== undefined) sonido.campanita(); } mvdLocal = L; }
+  // v11.1: ambiente del barrio (perros lejos, gemidos si hay finados cerca, sirena muy de vez en cuando)
+  if ((mvdAmbT -= dt) <= 0) { mvdAmbT = 5 + Math.random() * 9; const r = Math.random();
+    let cerca = 0; for (const z of zombis) if (z.vivo && (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2 < 625) cerca++;
+    if (cerca && r < 0.5) sonido.gemido(0.04 + Math.min(4, cerca) * 0.012); else if (r < (noche ? 0.85 : 0.7)) sonido.perro(noche ? 0.05 : 0.03); else if (r > 0.94) sonido.sirena(0.03); }
+  guiaMVD(R, L);
   for (const z of zombis) {
     if (!z.vivo) continue;
     const d2 = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2;
@@ -3623,6 +3637,7 @@ function ofertasDe(id) {
 }
 let tqC = null;
 function abrirTrueque(C) {
+  if (mvdRun && mvdRun.guia === 2 && C.id === 'ruben') { mvdRun.guia = 3; sonido.objetivo(); }
   tqC = C; const R = mvdRun;
   if (estado === 'jugando') { estado = 'pausa'; soltarControles(); if (document.pointerLockElement) document.exitPointerLock(); }
   $('tq-titulo').textContent = C.titulo; let linea = C.linea, of = ofertasDe(C.id);
@@ -3658,6 +3673,53 @@ function premioMision(id) {
 // la radio de los sobrevivientes: cada tanto se escucha algo
 const RADIO = ['📻 «…el furgón del Flaco sigue en el portón norte, repito, el portón norte…»', '📻 «…en el Cerro aguantamos, si alguien escucha, traigan pilas y yerba…»', '📻 «…no vayan a la plaza de Yi de noche, está llena, llena, LLENA…»', '📻 «…se pide a la población no salir de noche. Ni de día, bo.»', '📻 «…Peñarol y Nacional suspendidos hasta nuevo aviso. Y el aviso no va a venir…»', '📻 «…en el depósito de la aduana hay de todo, y de los malos también…»', '📻 «…el Pocho, el de la F-100, cambia cualquier cosa por chatarra…»', '📻 «…Marisa, si me escuchás, te espero en el portón. Firma: el Flaco.»'];
 let radioT = 45;
+// ---- v11.1: apertura (Día 0) y objetivo guiado ----
+let mvdIntro = null, mvdAmbT = 4, mvdObjTxt = '';
+const _iv = (x, y, z) => new THREE.Vector3(x, y, 2500 + z);
+const INTRO_POS = new THREE.CatmullRomCurve3([_iv(-30, 28, -6), _iv(-16, 22, 9), _iv(-4, 15, 3), _iv(-4, 10.5, -12), _iv(-4, 6.2, -27), _iv(-12, 3.4, -34.2)]);
+const INTRO_MIRA = new THREE.CatmullRomCurve3([_iv(-12, 2, 14), _iv(-10, 2, 14), _iv(-4, 2, -10), _iv(-4, 2, -30), _iv(-10, 2, -37), _iv(-12, 1.8, -40)]);
+const INTRO_TXT = [[3, 'RADIO CARVE · 03:12', '«Última transmisión. Se pide a los vecinos del Cordón y la Ciudad Vieja que no salgan de sus casas.»'],
+  [8, 'RADIO CARVE', '«…el Ejército se replegó al Cerro. Los hospitales no reciben más gente. Repito: no reciben más.»'],
+  [13, 'FRECUENCIA PIRATA', '«…si alguien escucha: hay un furgón en el portón norte de Yi. Con nafta sale. Firma: el Flaco.»'],
+  [17, '', '— la radio se corta —']];
+function empezarIntro() {
+  mvdIntro = { t: 0, k: 0 }; capaJuego(false); $('mvd-hud').classList.add('oculto'); $('franjas').classList.add('on'); $('intro-mvd').classList.remove('oculto');
+  $('intro-txt').classList.remove('on'); $('intro-txt').innerHTML = ''; interactuarFn = () => terminarIntro(); $('hist-usar').classList.add('oculto');
+  mensaje('Montevideo · Día 0', 'Barrio Cordón. La noche que se apagó todo.', true, 3.2); sonido.sirena(0.07);
+}
+function terminarIntro(silencio) {
+  if (!mvdIntro) return; mvdIntro = null; camEscV = null; if (mvdRun) mvdRun.introVista = true;
+  $('franjas').classList.remove('on'); $('intro-mvd').classList.add('oculto'); $('intro-txt').classList.remove('on');
+  if (silencio) return;
+  const f = $('fundido'); f.className = 'on'; setTimeout(() => { f.className = ''; }, 380);
+  capaJuego(true); $('mvd-hud').classList.remove('oculto'); interactuarFn = null; mvdCerca = null;
+  const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.pitch = -0.05;
+  sonido.despertar(); mensaje('Te despertás en el garaje del Pocho', 'Anoche te escondiste acá. Afuera, silencio. Demasiado.', false, 3.4); guardarMVD(); hud();
+}
+function animIntro(dt) {
+  const I = mvdIntro; I.t += Math.min(dt, 0.05); const D = 18.5, k = Math.min(1, I.t / D), s = k * k * (3 - 2 * k);
+  const pos = INTRO_POS.getPoint(s), m = INTRO_MIRA.getPoint(Math.min(1, s * 1.04)), dx = m.x - pos.x, dy = m.y - pos.y, dz = m.z - pos.z;
+  camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  while (I.k < INTRO_TXT.length && I.t >= INTRO_TXT[I.k][0]) { const [, a, b] = INTRO_TXT[I.k]; $('intro-txt').innerHTML = (a ? `<b>📻 ${a}</b>` : '') + b; $('intro-txt').classList.add('on'); if (I.k < 3) sonido.radio(); else sonido.estatica(); if (I.k === 0) sonido.perro(0.05); if (I.k === 1) sonido.gemido(0.06); if (I.k === 2) sonido.sirena(0.04); I.k++; }
+  if (I.t > 16.4 && I.t - Math.min(dt, 0.05) <= 16.4) $('intro-txt').classList.remove('on');
+  if (I.t > 18.6 && !I.negro) { I.negro = true; $('fundido').className = 'on'; }
+  if (I.t > 20) terminarIntro();
+}
+clic('b-intro-saltar', () => terminarIntro());
+addEventListener('keydown', e => { if (mvdIntro && ['Space', 'Enter', 'Escape', 'KeyE'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); terminarIntro(); } }, true);
+addEventListener('pointerdown', () => { if (mvdIntro && mvdIntro.t > 0.6) terminarIntro(); }, true);
+function guiaMVD(R, L) {
+  let txt = '', p = null, fin = false;
+  if (R.guia === 0) { const G = mvd.locales.find(q => q.id === 'garaje'); if (L !== G && (J.pos.x - mvd.spawn.x) ** 2 + (J.pos.z - mvd.spawn.z) ** 2 > 16) { R.guia = 1; sonido.objetivo(); aviso('✔ Saliste del garaje'); } else { txt = 'Salí del garaje a la calle Ciudadela'; p = G.ent; } }
+  if (R.guia === 1) { const C = mvd.cosas.find(q => q.botin === 'arma:machete'); if (tiene.has('machete') || (C && C.abierto)) { R.guia = 2; sonido.objetivo(); aviso('✔ Ya tenés con qué defenderte'); } else { txt = 'Agarrá el machete en la Ferretería El Tornillo, al lado'; p = C.p; } }
+  if (R.guia === 2) { const N = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === 'ruben'); txt = 'Hablá con Rubén, el kiosquero de la calle Yi'; p = N.p; }
+  if (R.guia >= 3) { txt = R.piezas.length >= 3 ? '¡Al furgón del Flaco, portón norte!' : `Juntá la llave, la nafta y el salvoconducto (${R.piezas.length}/3)`; p = R.piezas.length >= 3 ? mvd.bote.p : null; fin = true; }
+  mvdGuiaP = p;
+  const d = p ? Math.round(Math.hypot(p.x - J.pos.x, p.z - J.pos.z)) : 0;
+  const html = `<small>${fin ? 'Objetivo' : 'Primeros pasos · ' + (R.guia + 1) + '/3'}</small>${txt}${p ? ` · ${d} m` : ''}`;
+  if (html !== mvdObjTxt) { mvdObjTxt = html; $('mvd-obj').innerHTML = html; }
+}
+let mvdGuiaP = null;
 // la escapada: letterbox, la cámara deja el muelle, sube y mira cómo el pesquero se va al río mientras amanece
 function animEscape(dt) {
   const E = mvdEsc; E.t += dt; const b = mvd.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
@@ -3678,7 +3740,7 @@ function hudMVD(l, zn, noche) {
   let html = ''; const deg = yaw * 180 / Math.PI;
   for (let k = -2; k <= 10; k++) { const a = k * 45, rel = ((a + deg + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<b style="left:${50 + rel / 1.6}%">${PUNTOS_C[((k % 8) + 8) % 8]}</b>`; }
   const marca = (p, cls) => { const ang = Math.atan2(-(p.x - J.pos.x), -(p.z - J.pos.z)), rel = ((((ang - yaw) * 180 / Math.PI) + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<i class="${cls}" style="left:${50 - rel / 1.6}%"></i>`; };
-  marca(mvd.bote.p, 'bote');
+  marca(mvd.bote.p, 'bote'); if (mvdGuiaP) marca(mvdGuiaP, 'obj');
   for (const c of mvd.cosas) if ((c.tipo === 'secreto' && R.pistas.includes(c.s) && !c.abierto) || (c.tipo === 'mision' && c.visible && !c.abierto) || (c.tipo === 'npc' && MISIONES.some(q => q.npc === c.npc.id && R.misiones[q.id] === 'encontrado'))) marca(c.p, 'pieza');
   if (R.radio) for (const c of mvd.cosas) if (c.tipo === 'cont' && c.botin.startsWith('pieza:') && !c.abierto) marca(c.p, 'pieza');
   $('mvd-cinta').innerHTML = html;
@@ -3714,7 +3776,7 @@ clic('b-mvd-nueva', () => { const P = perfilMVD(); if (P.run && !confirm('¿Empe
 clic('b-mvd-notas', () => abrirNotas(-1, false));
 clic('b-mvd-volver', () => mostrar('inicio'));
 
-window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
+window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
   /* v9 */ get culata() { return culataT; }, set mira(v) { apuntando = !!v; }, get mira() { return apuntando; }, get ads() { return adsK; }, get carga() { return { t: cargaT, lista: cargaLista }; }, get golpe() { return { ...golpeAct, paso: comboPaso, swingT, swingTot }; },
   ponerNivel(id, k, n) { (niveles[id] || (niveles[id] = {}))[k] = n; }, get fov() { return camera.fov; },
   get estado() { return estado; }, get oleada() { return oleada; }, set oleada(v) { oleada = v; }, get puntos() { return puntos; }, get bajas() { return bajas; },

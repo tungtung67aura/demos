@@ -68,7 +68,7 @@ export const LOCALES_POS = {
   policlinica: { x: 19.1,  z: 18.4, ry: Math.PI / 2, w: 10, p: 9,   nombre: 'POLICLÍNICA CORAZÓN DE MARÍA', color: 0xe8f0ee, toldo: 0x1a7a5a, cerrado: 'llave-poli' },
   boliche:     { x: -49.6, z: -41.6, ry: Math.PI,    w: 10, p: 8,   nombre: 'BOLICHE EL HACHA', color: 0x7a3a2a, toldo: 0x1a1a1a },
   ferreteria:  { x: -27.0, z: -41.6, ry: Math.PI,    w: 9,  p: 8,   nombre: 'FERRETERÍA EL TORNILLO', color: 0xc8b070, toldo: 0xd08a20 },
-  garaje:      { x: -12.0, z: -42.1, ry: Math.PI,    w: 10, p: 9,   nombre: 'GARAJE EL POCHO', color: 0x6a6a68, toldo: 0x3a3a3a },
+  garaje:      { x: -12.0, z: -42.1, ry: Math.PI,    w: 10, p: 9,   nombre: 'GARAJE EL POCHO', color: 0x8a7a66, toldo: 0x3a3a3a },
   parada:      { x: -9.4,  z: -29.8, ry: 0,          w: 6,  p: 2.4, nombre: 'PARADA 121 · CIUDADELA', color: 0x8a9aa8, toldo: 0x3a6a9a, abierta: true }
 };
 
@@ -80,7 +80,7 @@ export const NPC_POS = {
   chela: { x: -9.0, z: -28.6, ry: 0 }
 };
 
-export const SPAWN_J = { x: -4, z: -25, yaw: Math.PI }; // calle Ciudadela, mira al norte (comercios a la izquierda, plaza al fondo)
+export const SPAWN_J = { x: -12, z: -42.4, yaw: Math.PI }; // v11.1: te despertás en el garaje del Pocho, mirando la cortina // calle Ciudadela, mira al norte (comercios a la izquierda, plaza al fondo)
 export const ESCAPE = { x: -4, z: 51.2, ry: 0 };
 
 // huecos (patios, plaza, pasajes) que NO se rellenan con macizo
@@ -379,7 +379,7 @@ export function crearBarrio(ctx) {
     geo.push(caja(0.12, 4.6, 0.12, 0, 0, 0, 0x4a4a4a).applyMatrix4(M));
     const lam = caja(0.35, 0.25, 0.35, 0, 4.55, 0, 0xffe8b0);
     ctx.luz.push(lam.applyMatrix4(M));
-    ctx.halo(wx(x), PISO_B + 4.7, wz(z));
+    ctx.halo(wx(x), PISO_B + 4.7, wz(z)); if (ctx.farol) ctx.farol(wx(x), PISO_B + 4.45, wz(z));
     bloqueW(x, z, 0.25, 0.25, 4.6);
   };
   for (const [x, z] of [[-35.2, -31.2], [-1.2, -31.2], [32.8, -31.2], [-35.2, 0.8], [-1.2, 0.8], [32.8, 0.8], [-35.2, 32.8], [-1.2, 32.8], [32.8, 32.8], [14.8, -10], [14.8, 18], [-20, 14], [4, 14]]) farol(x, z);
@@ -487,7 +487,7 @@ export function crearBarrio(ctx) {
   addZ(41.25, 10.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep' });
   addZ(43, 12.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep' });
   // calles y callejones
-  [[-4, -12, 'normal'], [-26, -35, 'normal'], [6, -33, 'corredor'], [-38, -20, 'normal'],
+  [[-4, -12, 'normal'], [-31, -35, 'normal'], [6, -33, 'corredor'], [-38, -20, 'normal'],
    [13, -16, 'gateador'], [13, 4, 'normal'], [13, 22, 'normal'],
    [-37, 14, 'normal'], [-14, 31, 'corredor'], [20, 30, 'normal'], [-4, 36, 'normal'],
    [30, -8, 'normal'], [-50, -34, 'gateador'], [40, -34, 'normal'], [-8, 4, 'tirado']].forEach(p => addZ(p[0], p[1], p[2] === 'tirado' ? 'normal' : p[2], p[2] === 'gateador' || p[2] === 'tirado' ? 'tirado' : 'deambula'));
@@ -544,4 +544,24 @@ export function pisoBarrio(x, z, pisos, rampas, base = PISO_B, cy) {
 export function zonaEn(x, z, zonas) {
   for (const q of zonas) if (x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1) return q;
   return { id: 'calle', nombre: 'El barrio', caliente: false };
+}
+
+// v11.1: candidatos para plátanos (borde de vereda que da a la calle, cada ~8 m)
+export function candidatosArboles() {
+  const r = [];
+  for (const Q of CUADRAS) {
+    const lados = [['z', Q.z0, Q.x0, Q.x1, -1], ['z', Q.z1, Q.x0, Q.x1, 1], ['x', Q.x0, Q.z0, Q.z1, -1], ['x', Q.x1, Q.z0, Q.z1, 1]];
+    for (const [eje, pos, a0, a1, s] of lados) {
+      const L = a1 - a0; if (L < 8) continue;
+      const n = Math.floor((L - 5) / 8.5);
+      for (let i = 0; i <= n; i++) {
+        const u = a0 + 2.5 + (L - 5) * (n ? i / n : 0.5), o = pos + s * 0.85, f = pos + s * 3.2;
+        const [x, z] = eje === 'z' ? [u, o] : [o, u], [fx, fz] = eje === 'z' ? [u, f] : [f, u];
+        if (!enHueco(fx, fz)) continue;
+        if (x > 11 && x < 15 && z > -31 && z < 27) continue; // callejón: angosto
+        r.push([wx(x), wz(z)]);
+      }
+    }
+  }
+  return r;
 }

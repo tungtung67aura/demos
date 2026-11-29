@@ -3,7 +3,7 @@
 // Una malla de calle + una por manzana (culling) + una por interior (se apaga de lejos).
 import * as THREE from 'https://esm.sh/three@0.160.0';
 import { amueblar, crearCalle, COMERCIANTES, MISIONES } from './mvd2.js';
-import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
+import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
 export { COMERCIANTES, MISIONES, PISO_B, OX, OZ };
 
 // compat: otros modos no usan esto, pero game.js todavía importa los nombres
@@ -69,6 +69,26 @@ const MUEBLE = { estante: [2.4, 2.0, 0.5, 0x8a6a4a], heladera: [0.9, 1.9, 0.8, 0
 export function crearMVD(scene) {
   const col = [], halos = [], interiores = [], lamparas = [], cosas = [], puertas = [];
   const matV = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  // v11.1: textura de detalle en coordenadas de mundo (revoque, mugre al pie de las paredes, baldosas en las veredas). Sin UV, sin draw calls extra
+  const cvD = document.createElement('canvas'); cvD.width = cvD.height = 256; { const g = cvD.getContext('2d'); const im = g.createImageData(256, 256); let s = 7;
+    const rr = () => (s = (s * 16807) % 2147483647) / 2147483647; const v = new Float32Array(256 * 256);
+    for (const [cel, amp] of [[32, 0.5], [16, 0.28], [4, 0.22]]) { const n = 256 / cel, gr = []; for (let i = 0; i <= n; i++) { gr[i] = []; for (let j = 0; j <= n; j++) gr[i][j] = rr(); } for (let i = 0; i <= n; i++) { gr[i][n] = gr[i][0]; gr[n] = gr[0]; }
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const fx = x / cel, fy = y / cel, i = fx | 0, j = fy | 0, u = fx - i, w = fy - j, su = u * u * (3 - 2 * u), sw = w * w * (3 - 2 * w);
+        v[y * 256 + x] += amp * ((gr[i][j] * (1 - su) + gr[i + 1][j] * su) * (1 - sw) + (gr[i][j + 1] * (1 - su) + gr[i + 1][j + 1] * su) * sw); } }
+    for (let k = 0; k < v.length; k++) { const c = Math.max(0, Math.min(255, v[k] * 255)); im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = c; im.data[k * 4 + 3] = 255; } g.putImageData(im, 0, 0); }
+  const texD = new THREE.CanvasTexture(cvD); texD.wrapS = texD.wrapT = THREE.RepeatWrapping; texD.anisotropy = 4;
+  matV.onBeforeCompile = sh => {
+    sh.uniforms.detalle = { value: texD };
+    sh.vertexShader = 'varying vec3 vWp; varying vec3 vWn;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'uniform sampler2D detalle; varying vec3 vWp; varying vec3 vWn;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { bool arriba = vWn.y > 0.5; vec2 uvD = arriba ? vWp.xz * 0.21 : vec2(vWp.x + vWp.z, vWp.y) * 0.27;
+        float d = texture2D(detalle, uvD).r; diffuseColor.rgb *= 0.74 + 0.5 * d;
+        if (!arriba && vWn.y > -0.5) { float pie = smoothstep(1.2, 2.5, vWp.y); diffuseColor.rgb *= mix(0.62, 1.0, pie); diffuseColor.rgb *= 1.0 + 0.07 * smoothstep(6.0, 12.0, vWp.y); }
+        if (arriba && abs(vWp.y - 1.27) < 0.006) { vec2 b = vWp.xz * 2.6; vec2 f = fract(b); float j = step(0.07, f.x) * step(0.07, f.y);
+          float h = fract(sin(dot(floor(b), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= mix(0.62, 0.92 + 0.16 * h, j); }
+        if (arriba && abs(vWp.y - 1.24) < 0.006) { float m = texture2D(detalle, vWp.xz * 0.045).r; diffuseColor.rgb *= 0.8 + 0.35 * m; } }`);
+  };
+  matV.customProgramCacheKey = () => 'mvdDetalle';
   const matLuz = new THREE.MeshBasicMaterial({ vertexColors: true });
   const matI = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: 0x2a2014, emissiveIntensity: 1 });
   const mvdG = new THREE.Group(); mvdG.name = 'mvd-barrio'; scene.add(mvdG);
@@ -93,8 +113,8 @@ export function crearMVD(scene) {
   };
   const aW = (M, x, z, out = new THREE.Vector3()) => out.set(x, 0, z).applyMatrix4(M);
 
-  const calle = [], gente = [], fuegos = [], edif = {};
-  const barrio = crearBarrio({ geo: calle, edif, bloque, halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), luz: lamparas });
+  const calle = [], gente = [], fuegos = [], edif = {}, faroles = [];
+  const barrio = crearBarrio({ geo: calle, edif, bloque, farol: (x, y, z) => faroles.push([x, y, z]), halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), luz: lamparas });
 
   LOCALES.forEach((L, k) => {
     const M = marco(L); L.M = M; L.Mi = M.clone().invert(); const w = L.w, p = L.p, hw = w / 2, hp = p / 2, puerta = L.abierta ? w - 1 : 1.7, ph = 2.4;
@@ -185,6 +205,39 @@ export function crearMVD(scene) {
   for (const A of barrio.autosAlarma) cosas.push({ id: 'alarma' + cosas.length, tipo: 'alarma', p: A.p, y: PISO + 1, abierto: false });
   for (const P of puertas) cosas.push({ id: 'puerta-' + P.id, tipo: 'puerta', puerta: P, p: P.p, y: P.y, abierto: false, L: P.L });
 
+  // v11.1: plátanos en las veredas (mergeados, una sola malla) y conos de luz sodio con charco en el piso (una malla aditiva)
+  { const arb = [], evitar = [];
+    for (const c of cosas) evitar.push([c.p.x, c.p.z, 3.2]);
+    for (const L of LOCALES) evitar.push([L.ent.x, L.ent.z, 4.2]);
+    evitar.push([barrio.spawn.x, barrio.spawn.z, 3]);
+    let sa = 99; const ra = () => (sa = (sa * 16807) % 2147483647) / 2147483647;
+    for (const [x, z] of candidatosArboles()) {
+      if (evitar.some(([a, b, r]) => (a - x) ** 2 + (b - z) ** 2 < r * r)) continue;
+      if (col.some(c => (c.x - x) ** 2 + (c.z - z) ** 2 < (c.r + (c.top > PISO + 4.5 ? 0.25 : 0.8)) ** 2)) continue;
+      const h = 3.0 + ra() * 0.8, M = new THREE.Matrix4().makeRotationY(ra() * 6.28).setPosition(x, PISO + 0.07, z);
+      arb.push(pint(new THREE.CylinderGeometry(0.13, 0.2, h, 6).translate(0, h / 2, 0), 0x6a5a44).applyMatrix4(M));
+      arb.push(pint(new THREE.CylinderGeometry(0.05, 0.09, 1.4, 4).rotateZ(0.7).translate(0.45, h - 0.2, 0), 0x5a4a38).applyMatrix4(M));
+      for (let k = 0; k < 5; k++) { const r = 0.95 + ra() * 0.6, a = k * 1.7 + ra(), d = k ? 0.9 : 0;
+        arb.push(pint(new THREE.IcosahedronGeometry(r, 0).scale(1, 0.75, 1).translate(Math.cos(a) * d, h + 0.5 + ra() * 0.9, Math.sin(a) * d), [0x4a6a2c, 0x5a7a34, 0x3e5e26, 0x6a7a30][(ra() * 4) | 0], 0.85 + ra() * 0.3).applyMatrix4(M)); }
+      col.push({ x, z, r: 0.28, rb: 0.28, top: PISO + h, mvd: true });
+    }
+    if (arb.length) mvdG.add(new THREE.Mesh(unir(arb), matV));
+  }
+  const matCono = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  { const gs = [];
+    for (const [x, y, z] of faroles) {
+      const hc = y - PISO - 0.1, cono = new THREE.CylinderGeometry(0.2, 1.7, hc, 10, 1, true).translate(x, PISO + 0.1 + hc / 2, z).toNonIndexed();
+      const pc = cono.attributes.position, cc = new Float32Array(pc.count * 3);
+      for (let i = 0; i < pc.count; i++) { const k = (pc.getY(i) - PISO) / hc, a = 0.025 + 0.09 * k; cc[i * 3] = a; cc[i * 3 + 1] = a * 0.62; cc[i * 3 + 2] = a * 0.25; }
+      cono.setAttribute('color', new THREE.BufferAttribute(cc, 3)); cono.deleteAttribute('uv'); gs.push(cono);
+      const piso = new THREE.CircleGeometry(2.9, 16).rotateX(-Math.PI / 2).translate(x, PISO + 0.095, z).toNonIndexed();
+      const pp = piso.attributes.position, pcC = new Float32Array(pp.count * 3);
+      for (let i = 0; i < pp.count; i++) { const d = Math.hypot(pp.getX(i) - x, pp.getZ(i) - z) / 2.9, a = 0.34 * (1 - d) * (1 - d); pcC[i * 3] = a; pcC[i * 3 + 1] = a * 0.6; pcC[i * 3 + 2] = a * 0.24; }
+      piso.setAttribute('color', new THREE.BufferAttribute(pcC, 3)); piso.deleteAttribute('uv'); gs.push(piso);
+    }
+    if (gs.length) { const m = new THREE.Mesh(unir(gs.map(g => { if (!g.attributes.normal) g.computeVertexNormals(); return g; })), matCono); m.renderOrder = 3; mvdG.add(m); }
+  }
+
   // marcas
   const nM = 80, gM = new THREE.BufferGeometry(), pM = new Float32Array(nM * 3), cM = new Float32Array(nM * 3);
   gM.setAttribute('position', new THREE.BufferAttribute(pM, 3)); gM.setAttribute('color', new THREE.BufferAttribute(cM, 3));
@@ -243,6 +296,7 @@ export function crearMVD(scene) {
       matHalo.size = (2.15 + n * 1.35) + Math.sin(t * 9) * 0.25 + Math.sin(t * 23) * 0.12;
       matHalo.opacity = 0.62 + n * 0.32;
       matI.emissiveIntensity = 0.75 + n * 0.45;
+      matCono.opacity = n ? 1 : 0; matCono.visible = !!n;
     }
   };
   api.setActivo(false);
