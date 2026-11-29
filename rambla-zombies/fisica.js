@@ -4,6 +4,9 @@
 import * as THREE from 'https://esm.sh/three@0.160.0';
 import { local, piso, muestras } from './world.js';
 import { crearSangre, opacidad } from './sangre.js';
+let _lPiso = {};
+let pisoDe = (x, z) => piso(local(x, z, _lPiso).d);
+export function setPisoDe(fn) { pisoDe = fn || ((x, z) => piso(local(x, z, _lPiso).d)); }
 
 // ---------- obstáculos: cajas orientadas (autos, ómnibus, contenedores, bancos) o cilindros ----------
 // radio que encierra todas las cajas del obstáculo (para descartar rápido)
@@ -272,11 +275,11 @@ export function crearFisica(scene, colisiones, cb = {}) {
     const T = _pt; T[0] = (P[0] + P[3]) * 0.5; T[1] = (P[1] + P[4]) * 0.5; T[2] = (P[2] + P[5]) * 0.5;
     const t0x = T[0], t0z = T[2];
     for (let c = 0; c < s.nCand; c++) sacarPunto(T, 0, 0.3 * s.esc, -1e9, s.cand[c]);
-    const mx = T[0] - t0x, mz = T[2] - t0z, fP = piso(local(T[0], T[2], _l).d);
+    const mx = T[0] - t0x, mz = T[2] - t0z, fP = pisoDe(T[0], T[2]);
     for (let i = 0; i < NP; i++) {
       const k = i * 3, rr = RAD[i] * s.esc; P[k] += mx; P[k + 2] += mz;
-      let f = piso(local(P[k], P[k + 2], _l).d);
-      if (f > fP + 0.3 && P[k + 1] < f + rr) { P[k] = T[0] + (P[k] - T[0]) * 0.2; P[k + 2] = T[2] + (P[k + 2] - T[2]) * 0.2; f = piso(local(P[k], P[k + 2], _l).d); if (f > fP + 0.3) { P[k] = T[0]; P[k + 2] = T[2]; f = fP; } }
+      let f = pisoDe(P[k], P[k + 2]);
+      if (f > fP + 0.3 && P[k + 1] < f + rr) { P[k] = T[0] + (P[k] - T[0]) * 0.2; P[k + 2] = T[2] + (P[k + 2] - T[2]) * 0.2; f = pisoDe(P[k], P[k + 2]); if (f > fP + 0.3) { P[k] = T[0]; P[k + 2] = T[2]; f = fP; } }
       for (let c = 0; c < s.nCand; c++) sacarPunto(P, k, rr, -1e9, s.cand[c]);
       if (P[k + 1] < f + rr) P[k + 1] = f + rr;
     }
@@ -327,7 +330,7 @@ export function crearFisica(scene, colisiones, cb = {}) {
     let gap = Infinity;
     for (let i = 0; i < NP; i++) {
       const k = i * 3, x = P[k], y = P[k + 1], z = P[k + 2], rr = RAD[i] * s.esc;
-      let sop = piso(local(x, z, _l).d);
+      let sop = pisoDe(x, z);
       for (let c = 0; c < s.nCand; c++) { const t = techoEn(s.cand[c], x, z, rr); if (t > sop && t <= y - rr + 0.12) sop = t; }
       gap = Math.min(gap, y - rr - sop);
     }

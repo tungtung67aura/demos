@@ -189,6 +189,7 @@ function charcoTex() {
   return new THREE.CanvasTexture(c);
 }
 
+const RESERVA_MVD = [95, 108, 126, 140, 158, 172, 190, 214, 228, 236, 250, 262, 286, 300, 330, 348, 386, 408, 440, 470, 500, 520, 545]; // locales, autos chocados, ómnibus y comerciantes de mvd.js / mvd2.js
 function crearEdificios(scene) {
   const por = 55, techos = [], luzP = [];
   const tonos = [0xe4dccc, 0xc9c0b0, 0xb9b5ad, 0xd9c9b1, 0xc3b9a8, 0xd2d2cd, 0xbfa890, 0xa8b4b8];
@@ -205,6 +206,7 @@ function crearEdificios(scene) {
       const off = 33 + Math.random() * 150, h = 10 + Math.pow(Math.random(), 2) * (j < 25 ? 70 : 35);
       const p = aMundo(i, off);
       if (Math.abs(i - N * 0.5 - 128) < 28 && off < 110) { j--; continue; } // dejar ver el Palacio Salvo
+      if (off - Math.hypot(w, d) / 2 < 38 && RESERVA_MVD.some(q => Math.abs(i - q) < 13)) { j--; continue; } // v10.1: no pisar los locales ni la utilería de Solo en MVD
       const yaw = Math.atan2(m.t.x, m.t.z), g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, u0 = Math.random();
       for (let q = 0; q < 24; q++) {
         const f = q >> 2, u = uv.getX(q), v = uv.getY(q);
@@ -455,6 +457,9 @@ export function crearMundo(scene, movil) {
   const cerro = crearCerro(scene), chatarra = crearChatarra(scene), props = crearProps(scene), puerto = crearPuerto(scene), amb = crearAmbiente(scene), zonas = crearZonas(scene), barrio = crearBarrio(scene);
   let alba = 0, objetivo = 0;
   const FOG_N = new THREE.Color(0x1a2444);
+  const cieloEtc = new Set([ambiente, luzLuna, cielo, estrellas, luna, halo, sol, disco]);
+  const ramblaG = new THREE.Group(); ramblaG.name = 'rambla-mundo'; scene.add(ramblaG);
+  for (const o of [...scene.children]) { if (o === ramblaG || cieloEtc.has(o)) continue; ramblaG.attach(o); }
   return {
     colisiones: chatarra.colisiones.concat(props.colisiones, puerto.colisiones, amb.colisiones, zonas.colisiones, barrio.colisiones), puerto,
     fuegos: (n, c) => props.fuegos(n, c), alSonarFuegos: null,
@@ -464,9 +469,10 @@ export function crearMundo(scene, movil) {
       NOCHE.setHex(a.noche); FOG_N.setHex(a.niebla); scene.fog.density = a.densidad; cielo.material.uniforms.horizonte.value.setHex(a.horizonte);
       ambiente.color.setHex(a.cielo); ambiente.groundColor.setHex(a.suelo);
     },
+    setMVD(on) { ramblaG.visible = !on; },
     get alba() { return alba; },
     update(t, dt, renderer, jugador) {
-      mar.update(t); edif.update(t); zonas.update(t); barrio.update(t, dt); amb.update(t, dt, jugador); rambla.update(t, dt, jugador); cerro.update(t); chatarra.update(t); puerto.update(t, dt, jugador); props.update(t, dt, this.alSonarFuegos);
+      if (ramblaG.visible) { mar.update(t); edif.update(t); zonas.update(t); barrio.update(t, dt); amb.update(t, dt, jugador); rambla.update(t, dt, jugador); cerro.update(t); chatarra.update(t); puerto.update(t, dt, jugador); props.update(t, dt, this.alSonarFuegos); }
       alba += (objetivo - alba) * Math.min(1, dt * 0.5);
       cielo.material.uniforms.alba.value = alba;
       cielo.position.copy(jugador || cielo.position);

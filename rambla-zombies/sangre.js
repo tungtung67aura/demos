@@ -56,6 +56,7 @@ export function crearSangre(scene) {
   const vR = new Float32Array(NV), vG = new Float32Array(NV), vB = new Float32Array(NV);
   const cero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < NV; i++) im.setMatrixAt(i, cero);
   const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color(), _m4 = new THREE.Matrix4(), _Y = new THREE.Vector3(0, 1, 0), _l = {};
+  let sueloFn = null; // si hay, las manchas se pegan a ese piso (barrio) y no se hornean a la rambla
 
   // ---- cola para hornear (datos ya en coordenadas del tramo)
   const NQ = 256; let nq = 0;
@@ -132,6 +133,7 @@ export function crearSangre(scene) {
   }
   function hornearSlot(i) {
     if (!vViva[i]) return;
+    if (sueloFn) { vViva[i] = 0; im.setMatrixAt(i, cero); sucio = true; return; } // barrio: no hornear a la rambla, se recicla el anillo
     const k = vK[i]; aCola(vX[i], vZ[i], vRot[i], vSx[i] * k, vSz[i] * k, vR[i], vG[i], vB[i], vVar[i]);
     vViva[i] = 0; im.setMatrixAt(i, cero); sucio = true; horneadas++;
   }
@@ -141,11 +143,16 @@ export function crearSangre(scene) {
     im.setMatrixAt(i, _m4); sucio = true;
   }
   function mancha(x, z, r, rz, rot, color, variante, crece) {
-    local(x, z, _l); const d = _l.d; if (d < D0 || d > D1) return -1; // en el agua no queda
-    for (const b of BORDES) { const e = Math.abs(d - b); if (e < r) { r = Math.max(0.1, e - 0.02); rz = Math.min(rz, r * 2.5); } }
+    let yS;
+    if (sueloFn) { yS = sueloFn(x, z); if (yS == null || yS === false) return -1; }
+    else {
+      local(x, z, _l); const d = _l.d; if (d < D0 || d > D1) return -1; // en el agua no queda
+      for (const b of BORDES) { const e = Math.abs(d - b); if (e < r) { r = Math.max(0.1, e - 0.02); rz = Math.min(rz, r * 2.5); } }
+      yS = piso(d) + 0.014;
+    }
     const i = iV; iV = (iV + 1) % NV;
     if (vViva[i]) hornearSlot(i); // el anillo da la vuelta: la vieja se hornea como esté
-    vX[i] = x; vY[i] = piso(d) + 0.014; vZ[i] = z; vRot[i] = rot; vSx[i] = r * 2; vSz[i] = rz * 2;
+    vX[i] = x; vY[i] = yS; vZ[i] = z; vRot[i] = rot; vSx[i] = r * 2; vSz[i] = rz * 2;
     vK[i] = crece > 0 ? 0.15 : 1; vCrece[i] = crece; vEdad[i] = 0; vViva[i] = 1; vVar[i] = variante;
     _c.copy(color).multiplyScalar(0.62 + Math.random() * 0.12); vR[i] = _c.r; vG[i] = _c.g; vB[i] = _c.b;
     extra.array[i * 2] = 1; extra.array[i * 2 + 1] = variante; extra.needsUpdate = true;
@@ -165,7 +172,7 @@ export function crearSangre(scene) {
         if (!vViva[i]) continue;
         vEdad[i] += d;
         if (vK[i] < 1) { vK[i] = Math.min(1, vK[i] + vCrece[i] * d * (1.4 - vK[i])); escribir(i); }
-        if (vK[i] >= 1 && vEdad[i] > 0.05 || vEdad[i] > 12) hornearSlot(i); // terminó de crecer: al horno
+        if (!sueloFn && (vK[i] >= 1 && vEdad[i] > 0.05 || vEdad[i] > 12)) hornearSlot(i); // terminó de crecer: al horno (en el barrio quedan frescas)
       }
       if (sucio) { im.instanceMatrix.needsUpdate = true; sucio = false; }
       let vivas = 0; for (let i = 0; i < usados; i++) vivas += vViva[i]; im.visible = vivas > 0; // todas horneadas: el InstancedMesh no se dibuja
@@ -173,6 +180,7 @@ export function crearSangre(scene) {
     // una vez por cuadro, antes del render: pasa la cola a las texturas de los tramos
     hornear(renderer, cx, cz) {
       if (porLimpiar) { porLimpiar = false; for (const t of tramos) if (t) limpiarRT(renderer, t.rt); }
+      if (sueloFn) { nq = 0; return 0; } // barrio: las manchas viven en el InstancedMesh, no hay tramos de rambla
       if (cx !== undefined) { // solo se dibujan los tramos cerca de la cámara (más lejos la sangre no se distingue)
         local(cx, cz, _l); fc = _l.i / TRAMO; kc = Math.floor(fc); const lim = vista + TRAMO * ESP;
         for (let k = 0; k < NTR; k++) { const t = tramos[k]; if (t) t.mesh.visible = Math.abs(k + 0.5 - fc) * TRAMO * ESP < lim; }
@@ -202,6 +210,9 @@ export function crearSangre(scene) {
       nq = 0; porLimpiar = true; total = 0; horneadas = 0;
     },
     config(c) { if (c.decal) { resW = c.decal[0]; resH = c.decal[1]; } if (c.tramos) maxT = c.tramos; if (c.vistaSangre) vista = c.vistaSangre; },
+    setSuelo(fn) { sueloFn = fn || null; },
+    vivasXYZ() { const r = []; for (let i = 0; i < usados; i++) if (vViva[i]) r.push([+vX[i].toFixed(3), +vY[i].toFixed(3), +vZ[i].toFixed(3)]); return r; },
+    manchaPrueba(x, z) { return this.charco(x, z, 0.45, new THREE.Color(0x6a0808), 0); },
     get activas() { return total; },
     get frescas() { let n = 0; for (let i = 0; i < usados; i++) if (vViva[i]) n++; return n; },
     get horneadas() { return horneadas; },

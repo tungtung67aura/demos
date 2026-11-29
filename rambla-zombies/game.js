@@ -1,7 +1,7 @@
 // Rambla: Zona Cero — juego principal
 import * as THREE from 'https://esm.sh/three@0.160.0';
 import { crearMundo, local, aMundo, piso, NM, brilloTex, muestras, PUERTO_I0, unir, CLIMA } from './world.js';
-import { crearFisica, rayoCaja, sacarPunto, adentro, crearGrillaDin } from './fisica.js';
+import { crearFisica, rayoCaja, sacarPunto, adentro, crearGrillaDin, setPisoDe } from './fisica.js';
 import { ARMAS, crearModelos, MATS_MANO } from './armas.js';
 import { modeloArma, materialArmas, materialSkin, texturaPatron, brilloSkins, SKINS } from './armas-modelos.js'; // arte v8: modelos texturizados (null = usa el de armas.js)
 import { Horda, crearZombi, prepararZombi, animarZombi, TIPOS } from './zombis.js';
@@ -13,7 +13,7 @@ import { MOD, SINERGIAS, RAREZA, calcular, ofrecer, cantidadInf, jefeInf, vidaIn
 import { MAPAS, ORDEN_MAPAS } from './mapas.js';
 import { crearMando, glifo, tipoMando, BT } from './mando.js';
 import { crearHistoria, CAPITULOS, ARMAS_HIST_INI } from './historia.js';
-import { crearMVD, NOTAS, SECRETOS, PIEZAS, PIER_I, MVD_I0, MVD_I1 } from './mvd.js';
+import { crearMVD, NOTAS, SECRETOS, PIEZAS, PIER_I, MVD_I0, MVD_I1, MISIONES } from './mvd.js';
 import { OLEADAS_TOTAL, mezcla, cantidad, JEFES, MEJORAS, precioMejora, EQUIPO, VENTAJAS, PESOS, LOGROS, cargarPerfil, guardarPerfil } from './datos.js';
 
 const $ = id => document.getElementById(id);
@@ -198,8 +198,11 @@ let armaSel = 'pistola', tiene = new Set(), cargador = {}, reserva = {}, niveles
 let cdArma = 0, recargaT = 0, recargaTotal = 1, cambioT = 0, swingT = 0, swingHecho = true, disparando = false, autoDisparo = false;
 /* v9.1: lanzables */ const LANZ = { molotov: { nombre: 'Molotov', max: 3 }, petardo: { nombre: 'Petardos', max: 4 } }, LANZ_T = 0.55; let lanzSel = 'molotov', lanzT = 0, lanzTipo = null, lanzSalio = true; const lanzN = { molotov: 0, petardo: 0 }, ristras = []; let modoContra = false, contraT = 0, contraOla = 0, armeriaVer = null; /* v9: contrarreloj y armería */
 let modoHist = false, mapaHist = null, hist = null, histCap = null, camEscV = null; /* v9: modo historia */
+let mvdEsc = null, mvdPlaza = null, mvdTiroT = 0, mvdNpcAviso = 0;
 let modoMVD = false, mvdRun = null, mvdCerca = null, mvdHudT = 0, mvdGuardT = 0, mvdNoche = null, mvdZona = '', mvdLocal = null, mvdDesdeNota = false, mvdSpawnT = 0;
-const MVD_CICLO = 300, MVD_DIA = 190;
+const MVD_CICLO = 240, MVD_NOCHE = 100; // arranca de noche; 100 s de noche, 140 s de día
+const nocheDe = t => (t % MVD_CICLO) < MVD_NOCHE;
+const diasDe = t => Math.floor(t / MVD_CICLO) + 1;
 const ZONAS_MVD = [[46, 'Pocitos', 9], [190, 'Parque Rodó', 6], [230, 'Ciudad Vieja', 13], [366, 'Puerto del Buceo', 11], [428, 'Punta Brava', 6], [462, 'Punta Carretas', 8]];
 const zonaMVD = i => { let z = ZONAS_MVD[0]; for (const q of ZONAS_MVD) if (i >= q[0]) z = q; return z; };
 const enMuelle = l => modoMVD && Math.abs(l.i - PIER_I) < 1.6 && l.d > -47 && l.d < -10;
@@ -249,10 +252,12 @@ function reiniciar() {
   ef.limpiar(); jfx.limpiar(); fis.limpiar(); sVida.fill(0); sPos.fill(-999); parada = 0; lenta = 0;
   MAPA = MAPAS[mapaHist || (modoPlay ? cfgPlay.mapa : perfil.mapa)] || MAPAS.rambla; if (!modoPlay && !mapaHist && !mapaLibre(MAPA)) MAPA = MAPAS.rambla;
   if (modoMVD) MAPA = MAPAS.rambla;
-  LIM_I0 = modoMVD ? MVD_I0 : MAPA.i0; LIM_I1 = modoMVD ? MVD_I1 : MAPA.i1; mundo.setAtmo(MAPA.atmo, modoMVD ? '*' : MAPA.id); mvd.setActivo(modoMVD); $('mvd-hud').classList.toggle('oculto', !modoMVD); $('b-notas2').classList.toggle('oculto', !modoMVD);
-  camera.far = MAPA.atmo.lejos || 2200; camera.updateProjectionMatrix(); /* con niebla espesa no se dibuja lo que no se ve */
-  aMundo(MAPA.ini, MAPA.iniD ?? 2, J.pos); J.pos.y = piso(MAPA.iniD ?? 2); eventoPuerto = false; GRITO[2] = -1; mundo.puerto.cerrar();
-  J.yaw = 0; J.pitch = -0.03; if (MAPA.mirar) { aMundo(MAPA.mirar[0], MAPA.mirar[1], _vm); J.yaw = Math.atan2(-(_vm.x - J.pos.x), -(_vm.z - J.pos.z)); J.pitch = 0.05; } // de entrada, mirando a lo que identifica el mapa
+  LIM_I0 = modoMVD ? MVD_I0 : MAPA.i0; LIM_I1 = modoMVD ? MVD_I1 : MAPA.i1; mundo.setAtmo(MAPA.atmo, modoMVD ? '*' : MAPA.id); mundo.setMVD(!!modoMVD); mvd.setActivo(modoMVD); setPisoDe(modoMVD ? (x, z) => mvd.pisoEn(x, z) : null); fis.sangre.setSuelo(modoMVD ? (x, z) => mvd.sueloEn(x, z, (x - J.pos.x) ** 2 + (z - J.pos.z) ** 2 < 144 ? J.pos.y : undefined) : null); $('mvd-hud').classList.toggle('oculto', !modoMVD); $('b-notas2').classList.toggle('oculto', !modoMVD);
+  camera.far = MAPA.atmo.lejos || 2200; camera.updateProjectionMatrix();
+  if (modoMVD) { const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; }
+  else { aMundo(MAPA.ini, MAPA.iniD ?? 2, J.pos); J.pos.y = piso(MAPA.iniD ?? 2); J.yaw = 0; }
+  eventoPuerto = false; GRITO[2] = -1; mundo.puerto.cerrar();
+  if (!modoMVD) { J.yaw = 0; J.pitch = -0.03; if (MAPA.mirar) { aMundo(MAPA.mirar[0], MAPA.mirar[1], _vm); J.yaw = Math.atan2(-(_vm.x - J.pos.x), -(_vm.z - J.pos.z)); J.pitch = 0.05; } } else J.pitch = -0.03;
   J.vidaMax = 100; J.vida = 100; J.blindaje = 0; J.lento = 0;
   oleada = 0; puntos = 0; pesos = 0; bajas = 0; porSalir = 0; descanso = 2.5; tiempo = 0; jefe = null; jefePendiente = null; tiendaT = 0; comboN = 0; comboT = 0;
   tiene = new Set(modoPlay ? cfgPlay.armas : modoInf ? armasInf : modoHist ? perfil.historia.armas : modoContra ? perfil.armasCamp : ['pistola', 'termo']); dios = modoPlay && cfgPlay.invencible; niveles = {}; ventajas = new Set();
@@ -1103,7 +1108,7 @@ const _l2 = {};
 let quedanOla = 99;
 const _candCol = new Array(64).fill(null);
 // obstáculos cercanos por la grilla de la física (antes recorría los ~700 obstáculos en cada llamada)
-function libre(x, z, r) { const n = fis.grilla.buscar(x, z, r, _candCol); for (let k = 0; k < n; k++) { const c = _candCol[k], dx = c.x - x, dz = c.z - z, rr = c.r + r; if (dx * dx + dz * dz < rr * rr) return false; } return true; }
+function libre(x, z, r, y) { if (modoMVD && mvd.choca(x, z, r)) return false; const n = fis.grilla.buscar(x, z, r, _candCol); for (let k = 0; k < n; k++) { const c = _candCol[k], dx = c.x - x, dz = c.z - z, rr = c.r + r; if (y !== undefined && c.top !== undefined && c.top < y + 0.4) continue; if (dx * dx + dz * dz < rr * rr) return false; } return true; }
 function spawn(tipo, cerca) {
   let z = poolZ.pop();
   if (!z) { // sin lugar: se recicla el cadáver más viejo
@@ -1178,11 +1183,12 @@ function hudJefe(reset) {
 
 // ---------- Jugador ----------
 const colisiones = mundo.colisiones;
-function posValida(x, z) {
+function posValida(x, z, y) {
   if (vallasVivas) for (const b of vallas) if (b.vida > 0) { const t = Math.max(-1.1, Math.min(1.1, (x - b.x) * b.ux + (z - b.z) * b.uz)); if ((x - b.x - b.ux * t) ** 2 + (z - b.z - b.uz * t) ** 2 < 0.4) return false; }
+  if (modoMVD) return mvd.enBarrio(x, z) && libre(x, z, 0.45, y);
   const l = local(x, z, _l);
   if (enMuelle(l)) return libre(x, z, 0.45);
-  if (l.i < LIM_I0 || l.i > LIM_I1 || l.d < -10.4 || l.d > (modoMVD ? 36 : 20)) return false;
+  if (l.i < LIM_I0 || l.i > LIM_I1 || l.d < -10.4 || l.d > 20) return false;
   return libre(x, z, 0.45);
 }
 const teclas = {}, joy = { x: 0, y: 0 };
@@ -1197,13 +1203,15 @@ function moverJugador(dt) {
   const sy = Math.sin(J.yaw), cy = Math.cos(J.yaw);
   const vx = (cy * mx - sy * mz) * vel, vz = (-sy * mx - cy * mz) * vel;
   const nx = J.pos.x + vx * dt, nz = J.pos.z + vz * dt;
-  if (posValida(nx, nz)) { J.pos.x = nx; J.pos.z = nz; }
-  else if (posValida(nx, J.pos.z)) J.pos.x = nx;
-  else if (posValida(J.pos.x, nz)) J.pos.z = nz;
+  const yv = modoMVD ? J.pos.y : undefined;
+  if (posValida(nx, nz, yv)) { J.pos.x = nx; J.pos.z = nz; }
+  else if (posValida(nx, J.pos.z, yv)) J.pos.x = nx;
+  else if (posValida(J.pos.x, nz, yv)) J.pos.z = nz;
   J.mov = Math.min(1, Math.hypot(vx, vz) / 5.2);
   J.bob += dt * J.mov * 9;
   const l = local(J.pos.x, J.pos.z, _l);
-  J.pos.y += ((enMuelle(l) ? 1.25 : piso(l.d)) - J.pos.y) * Math.min(1, dt * 12);
+  const yPiso = modoMVD ? mvd.pisoEn(J.pos.x, J.pos.z, J.pos.y) : (enMuelle(l) ? 1.25 : piso(l.d));
+  J.pos.y += (yPiso - J.pos.y) * Math.min(1, dt * 12);
 }
 function empujarJugador(dx, dz, f) {
   const nx = J.pos.x + dx * f, nz = J.pos.z + dz * f;
@@ -1226,7 +1234,7 @@ function recibirDano(cant, fx, fz) {
 // ---------- Simulación (paso fijo: mismo ritmo a 60, 120 o 240 Hz) ----------
 const PASO = 1 / 120;
 let autoChequeo = 0;
-const pisoEn = (x, z) => piso(local(x, z, _l).d);
+const pisoEn = (x, z) => modoMVD ? mvd.pisoEn(x, z) : piso(local(x, z, _l).d);
 const grillaZ = crearGrillaDin(MAXZ, 2), _vec = new Array(MAXZ).fill(null), _candZ = new Array(24).fill(null);
 let escMax = 1;
 function simular(dt) {
@@ -1699,18 +1707,19 @@ function simZombis(dt) {
       z.chequeoT = 2;
       if (!cerca && enJuego && !z.sube && z.prep <= 0 && z.aturdido <= 0 && dist > (z.distPrev || 1e9) - 0.6) {
         z.trancado = (z.trancado || 0) + 1; z.rodeo = -z.rodeo || 1; z.rodeoT = 2; z.flanco = (Math.random() * 2 - 1) * 0.3;
-        if (((z.trancado >= (quedanOla <= 4 ? 2 : 3) && dist > 15) || z.trancado >= 6) && !T.jefe) { ubicar(z, false); z.trancado = 0; } // v9.1: red de seguridad también a menos de 15 m (uno quedó clavado contra el muro de la arena)
+        if (((z.trancado >= (quedanOla <= 4 ? 2 : 3) && dist > 15) || z.trancado >= 6) && !T.jefe && !modoMVD) { ubicar(z, false); z.trancado = 0; } // v9.1: red de seguridad también a menos de 15 m (uno quedó clavado contra el muro de la arena)
       } else z.trancado = 0;
       // muy lejos (se fue por la punta del mapa o quedó atrás): reaparece en el anillo, fuera de la vista
-      if (enJuego && !T.jefe && !z.sube && dist > 48) ubicar(z, false);
+      if (enJuego && !modoMVD && !T.jefe && !z.sube && dist > 48) ubicar(z, false); // v11: en el barrio nadie reaparece
       z.distPrev = dist;
     }
     // límites del mapa (los del río pueden estar en la arena)
+    if (modoMVD) { p.y += (mvd.pisoEn(p.x, p.z) - p.y) * Math.min(1, dt * 5); } else {
     const lz = local(p.x, p.z, _l);
     if (lz.i < LIM_I0 - 6 || lz.i > LIM_I1 + 6) { aMundo(Math.max(LIM_I0 - 6, Math.min(LIM_I1 + 6, lz.i)), lz.d, _o); p.x = _o.x; p.z = _o.z; }
-    if (!z.sube) p.y += (piso(lz.d) - p.y) * Math.min(1, dt * 5);
+    if (!z.sube) p.y += (piso(lz.d) - p.y) * Math.min(1, dt * 5); }
     // los que vienen del río saltan el muro
-    if (lz.d > -12.4 && lz.d < -10.6 && !z.sube) p.y = Math.max(p.y, 2.6);
+    if (!modoMVD) { const lz = local(p.x, p.z, _l); if (lz.d > -12.4 && lz.d < -10.6 && !z.sube) p.y = Math.max(p.y, 2.6); }
     // menú: si llegan a la cámara, vuelven a salir lejos
     if (estado === 'inicio' && dist < 5) ubicar(z, false);
     z.gemido -= dt;
@@ -2114,7 +2123,7 @@ function victoria() {
 const prevHud = {};
 function poner(id, prop, val) { const k = id + prop; if (prevHud[k] === val) return; prevHud[k] = val; const el = $(id); if (prop === 'text') el.textContent = val; else if (prop === 'w') el.style.width = val; else el[prop] = val; }
 function hud() {
-  poner('oleada', 'text', modoMVD && mvdRun ? `${mvdZona || 'Montevideo'} · ${mvdNoche ? 'Noche' : 'Día'} · ${mvdRun.piezas.length}/3` : modoContra ? `⏱ ${Math.max(0, contraT).toFixed(1)} s · Nivel ${oleada}` : modoHist && histCap ? `Cap. ${histCap.id} · ${histCap.titulo}` : oleada ? modoPlay ? (cfgPlay.olas > 0 ? `Oleada ${oleada}/${cfgPlay.olas} · Playground` : `Oleada ${oleada} · Playground`) : modoInf ? `Oleada ${oleada} ♾` : (oleada === OLEADAS_TOTAL ? 'Última oleada' : `Oleada ${oleada}/${OLEADAS_TOTAL}`) : 'Preparate');
+  poner('oleada', 'text', modoMVD && mvdRun ? `${mvdZona || 'El barrio'} · ${mvdNoche ? 'Noche' : 'Día'} ${diasDe(mvdRun.t)} · ${mvdRun.piezas.length}/3` : modoContra ? `⏱ ${Math.max(0, contraT).toFixed(1)} s · Nivel ${oleada}` : modoHist && histCap ? `Cap. ${histCap.id} · ${histCap.titulo}` : oleada ? modoPlay ? (cfgPlay.olas > 0 ? `Oleada ${oleada}/${cfgPlay.olas} · Playground` : `Oleada ${oleada} · Playground`) : modoInf ? `Oleada ${oleada} ♾` : (oleada === OLEADAS_TOTAL ? 'Última oleada' : `Oleada ${oleada}/${OLEADAS_TOTAL}`) : 'Preparate');
   poner('puntos', 'text', String(puntos));
   $('pesos').querySelector('span').textContent = pesos;
   let vivos = 0; for (const z of zombis) vivos += z.vivo;
@@ -2142,7 +2151,7 @@ function armarBarra() {
   hud();
 }
 let mensajeT = 0, avisoT = 0;
-function mensaje(t, sub = '', rojo = false) { const m = $('mensaje'); m.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); m.classList.add('on'); m.classList.toggle('jefe', rojo); mensajeT = 3.2; }
+function mensaje(t, sub = '', rojo = false, dur = 3.2) { const m = $('mensaje'); m.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); m.classList.add('on'); m.classList.toggle('jefe', rojo); mensajeT = dur; }
 function aviso(t) { $('aviso').textContent = t; $('aviso').style.opacity = 1; avisoT = 1.6; }
 const flotantes = [];
 for (let i = 0; i < 6; i++) { const d = document.createElement('div'); d.className = 'flota'; $('hud').appendChild(d); flotantes.push({ d, t: 0 }); }
@@ -2339,7 +2348,7 @@ function capaJuego(si) {
   $('tactil').classList.toggle('oculto', !(si && movil));
   $('b-pausa').classList.toggle('oculto', !(si && movil));
 }
-const PANTALLAS = ['inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
+const PANTALLAS = ['trueque', 'inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
 function mostrar(id) { PANTALLAS.forEach(p => $(p).classList.toggle('oculto', p !== id)); }
 function ocultar(id) { $(id).classList.add('oculto'); }
 function telon(fn) { $('telon').classList.add('on'); setTimeout(() => { fn(); $('telon').classList.remove('on'); }, 340); }
@@ -2380,7 +2389,7 @@ function seguir() {
   if (!movil) pedirLock();
 }
 function aMenu() {
-  if (modoMVD) { guardarMVD(); modoMVD = false; mvd.setActivo(false); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
+  if (modoMVD) { mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
   if (modoInf && oleada > 1 && estado !== 'fin' && estado !== 'inicio') cerrarPartida(false); /* Infinito: salir también cuenta la marca */
   telon(() => {
     estado = 'inicio'; modoPlay = false; modoContra = false; revisarSkins(); if (modoHist) { modoHist = false; mapaHist = null; histCap = null; hist.limpiar(); camEscV = null; } PANTALLAS.forEach(ocultar); mostrar('inicio'); pintarMapas();
@@ -2839,6 +2848,7 @@ function cuadro(ahora, sinRender) {
   if (J.px !== undefined && (cx - J.px) ** 2 + (cz - J.pz) ** 2 < 4) { cx = J.px + (cx - J.px) * alfa; cy = J.py + (cy - J.py) * alfa; cz = J.pz + (cz - J.pz) * alfa; }
   camera.position.set(cx, cy + 1.65 + Math.sin(J.bob * 2) * 0.03 * J.mov, cz);
   const mar = mareoT > 0 ? Math.min(1, mareoT) * 0.06 : 0; /* v9.1: aturdido por el bombo */
+  if (mvdEsc) animEscape(dt);
   if (camEscV) { camera.position.copy(camEscV.pos); camera.rotation.set(camEscV.pitch, camEscV.yaw, 0); } else
   camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 5.3) * mar * 0.5, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 3.1) * mar, camGolpeR + (Math.random() - .5) * shake * 0.03 + Math.sin(tiempo * 4.2) * mar);
   luzJugador.intensity = flashT > 0 ? 40 : 3.5 + CLIMA.oscuro * 9; luzJugador.distance = 16 + CLIMA.oscuro * 6; // v9.1: en el apagón, linterna del celu
@@ -3281,7 +3291,7 @@ $('lanz').addEventListener('click', e => { if (e.target.closest('[data-v]')) { p
 const SKIN_REQ = {
   base: () => true, celeste: () => perfil.historia.completados.includes(1), aurinegro: () => (perfil.bajas || 0) >= 500, tricolor: () => (perfil.inf.mejorOleada || 0) >= 10,
   candombe: () => perfil.historia.completados.includes(4), carnaval: () => Object.keys(perfil.logros || {}).length >= 8, monte: () => (perfil.contra.mejor || 0) >= 60,
-  oxidada: () => (perfil.victorias || 0) >= 1, oro: () => !!perfil.historia.terminada, plata: () => !!(perfil.mvd && perfil.mvd.secretos.includes('plata'))
+  oxidada: () => (perfil.victorias || 0) >= 1, oro: () => !!perfil.historia.terminada, plata: () => !!(perfil.mvd && perfil.mvd.secretos.includes('plata')), chapa: () => !!(perfil.mvd && perfil.mvd.skins && perfil.mvd.skins.includes('chapa'))
 };
 const skinLibre = id => !!(SKIN_REQ[id] && SKIN_REQ[id]());
 const skinDe = id => { const s = perfil.skins.equip[id]; return s && skinLibre(s) ? s : 'base'; };
@@ -3390,12 +3400,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') { /* actuali
 
 // ================= v10: SOLO EN MVD (mundo abierto) =================
 function perfilMVD() { return perfil.mvd || (perfil.mvd = { run: null, notas: [], secretos: [], ganado: 0, mejor: 0 }); }
-function runNuevo() { return { x: null, z: null, yaw: 0, vida: 100, vidaMax: 100, blindaje: 0, tiene: ['pistola', 'termo'], res: {}, lanz: { molotov: 1, petardo: 1 }, vallas: 0, mates: 1, abiertos: [], notas: [], secretos: [], piezas: [], t: 40, bajas: 0, radio: false }; }
+function runNuevo() { return { pesos: 0, misiones: {}, eventos: {}, pistas: [], llaves: [], refNoche: 0, x: null, z: null, yaw: 0, vida: 100, vidaMax: 100, blindaje: 0, tiene: ['pistola', 'termo'], res: {}, lanz: { molotov: 1, petardo: 1 }, vallas: 0, mates: 1, abiertos: [], notas: [], secretos: [], piezas: [], t: 0, bajas: 0, radio: false }; }
 function guardarMVD() {
   if (!modoMVD || !mvdRun || estado === 'fin') return;
   const R = mvdRun; R.x = J.pos.x; R.z = J.pos.z; R.yaw = J.yaw; R.vida = Math.max(1, Math.round(J.vida)); R.vidaMax = J.vidaMax; R.blindaje = Math.round(J.blindaje); R.tiene = [...tiene];
   R.res = {}; for (const id of tiene) if (reserva[id] !== undefined && reserva[id] !== Infinity) R.res[id] = reserva[id];
-  R.lanz = { molotov: lanzN.molotov, petardo: lanzN.petardo }; R.vallas = vallasN;
+  R.lanz = { molotov: lanzN.molotov, petardo: lanzN.petardo }; R.vallas = vallasN; R.pesos = pesos;
   perfilMVD().run = R; guardarPerfil(perfil);
 }
 function jugarMVD(continuar) {
@@ -3406,37 +3416,116 @@ function jugarMVD(continuar) {
   telon(() => {
     reiniciar(); estado = 'jugando'; PANTALLAS.forEach(ocultar); capaJuego(true); $('jefe').classList.add('oculto'); if (!movil) pedirLock();
     const R = mvdRun;
-    if (R.x !== null) { J.pos.x = R.x; J.pos.z = R.z; J.yaw = R.yaw; } else { aMundo(118, 4, J.pos); J.yaw = Math.PI * 0.5; }
-    J.pos.y = piso(local(J.pos.x, J.pos.z, _l).d); J.vidaMax = R.vidaMax; J.vida = R.vida; J.blindaje = R.blindaje;
+    if (R.x !== null) { J.pos.x = R.x; J.pos.z = R.z; J.yaw = R.yaw; }
+    J.pos.y = pisoEn(J.pos.x, J.pos.z); J.vidaMax = R.vidaMax; J.vida = R.vida; J.blindaje = R.blindaje;
     tiene = new Set(R.tiene); for (const id in R.res) reserva[id] = R.res[id]; lanzN.molotov = R.lanz.molotov; lanzN.petardo = R.lanz.petardo; vallasN = R.vallas; hudLanz();
     armaSel = ''; elegirArma(tiene.has('pistola') ? 'pistola' : [...tiene][0], true); armarBarra();
-    for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
+    if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } pesos = R.pesos; mvdEsc = null; camEscV = null; mvdPlaza = null; mvdRefT = 18; $('franjas').classList.remove('on');
+    for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
     mvdNoche = null; mvdZona = ''; mvdLocal = null; mvdCerca = null; mvdGuardT = 0; mvdSpawnT = 0; bajas = R.bajas || 0;
-    mensaje('Solo en MVD', R.x === null ? 'Encontrá la llave, la nafta y la carta. El pesquero rojo te espera en el muelle del Buceo.' : 'Seguís donde lo dejaste. ' + R.piezas.length + '/3 piezas', false);
+    colocarZombisMVD(R); mundo.setAlba(nocheDe(R.t) ? 0 : 0.9);
+    mensaje('Solo en MVD', R.x === null ? 'Cayó la noche en el barrio. Juntá la llave, la nafta y el salvoconducto y andá al furgón del Flaco, en el portón norte.' : 'Seguís donde lo dejaste. Día ' + diasDe(R.t) + ' · ' + R.piezas.length + '/3 piezas', false);
     hud(); revisarGiro();
   });
 }
+function enVistaMVD(x, z) {
+  const dx = x - J.pos.x, dz = z - J.pos.z, d2 = dx * dx + dz * dz; if (d2 < 64) return true;
+  const d = Math.sqrt(d2), fx = -Math.sin(J.yaw), fz = -Math.cos(J.yaw);
+  return (dx * fx + dz * fz) / d > 0.22 && d < 48;
+}
+function spawnEn(tipo, x, z, opt = {}) {
+  const zom = spawn(tipo || 'normal', true); if (!zom) return null;
+  zom.sube = false; zom.g.position.set(x, pisoEn(x, z), z);
+  zom.tirado = opt.modo === 'tirado'; zom.encerrado = opt.local || null; zom.caliente = opt.caliente || null; zom.fijoMVD = true;
+  zom.alerta = zom.tirado || zom.encerrado ? 0 : (opt.alerta || 0); zom.velMult = zom.tirado || zom.encerrado ? 0 : 0.55;
+  return zom;
+}
+function colocarZombisMVD(R) {
+  for (const s of mvd.zombis) {
+    if (s.caliente === 'plaza' && R.eventos && R.eventos.plaza === 'hecho') continue;
+    spawnEn(s.tipo, s.x, s.z, s);
+  }
+}
+let mvdRefT = 18;
 function simMVD(dt) {
   const R = mvdRun; R.t += dt;
-  const l = local(J.pos.x, J.pos.z, _l), zn = zonaMVD(l.i), noche = (R.t % MVD_CICLO) > MVD_DIA;
-  if (noche !== mvdNoche) { if (mvdNoche !== null) { mensaje(noche ? 'Cae la noche' : 'Amanece', noche ? 'Salen muchos más. Buscá un local y cuidate.' : 'Se calman un poco. Aprovechá.', noche); sonido.oleada(); } mvdNoche = noche; mundo.setAlba(noche ? 0 : 0.9); hud(); }
-  if (zn[1] !== mvdZona) { if (mvdZona) aviso(zn[1]); mvdZona = zn[1]; hud(); }
+  const zn = mvd.zona(J.pos.x, J.pos.z), noche = nocheDe(R.t);
+  if (noche !== mvdNoche) {
+    if (mvdNoche !== null) {
+      if (noche) { R.refNoche = 0; mvdRefT = 16 + Math.random() * 10; mensaje('Cae la noche', 'Día ' + diasDe(R.t) + '. Se oyen pasos en las alcantarillas.', true, 2.0); sonido.noche ? sonido.noche() : sonido.oleada(); }
+      else { mensaje('Amanece', 'Día ' + diasDe(R.t) + '. Se calman un poco. Aprovechá.', false, 2.0); sonido.amanecer ? sonido.amanecer() : sonido.oleada(); }
+    }
+    mvdNoche = noche; mundo.setAlba(noche ? 0 : 0.9); hud();
+  }
+  if (zn.nombre !== mvdZona) { if (mvdZona) aviso(zn.nombre); mvdZona = zn.nombre; hud(); }
   const L = mvd.adentroDe(J.pos.x, J.pos.z); if (L !== mvdLocal) { if (L) aviso(L.nombre); mvdLocal = L; }
-  // zombis por zona y por hora: se mantiene una población alrededor; los muy lejanos se reciclan
-  const meta = Math.min(CAL[AJ.calidad].maxZ, Math.round(zn[2] * (noche ? 1.7 : 1) * (L ? 0.6 : 1)));
-  let vivos = 0; for (const z of zombis) if (z.vivo) { vivos++; if (!z.T.jefe && (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2 > 85 * 85) { z.vivo = false; z.muerteT = 4.9; vivos--; } }
-  if ((mvdSpawnT -= dt) <= 0 && vivos < meta) { const z = spawn(noche && Math.random() < 0.35 ? 'corredor' : undefined); if (z) z.alerta = noche ? 9 : 0; mvdSpawnT = noche ? 0.7 : 1.4; }
-  // interacción
-  const c = mvd.cercana(J.pos.x, J.pos.z);
+  for (const z of zombis) {
+    if (!z.vivo) continue;
+    const d2 = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2;
+    if (z.encerrado) {
+      const tranca = mvd.puertas.find(q => q.id === z.encerrado && !q.abierto);
+      if (!tranca || (L && L.id === z.encerrado)) { z.encerrado = null; z.alerta = 9; z.velMult = 1; z.despierto = true; }
+      else { z.velMult = 0; z.alerta = 0; }
+      continue;
+    }
+    // v11: nadie persigue por persiguir. Se despiertan si te ven (más lejos de noche), si hacés ruido o si te acercás a uno tirado
+    const vista = (z.tirado ? 7 : (noche ? 15 : 11)) + (z.caliente ? (noche ? 4 : 2) : 0);
+    if (!z.despierto && (d2 < vista * vista || z.alerta > 0)) {
+      z.despierto = true; z.tirado = false; z.alerta = Math.max(z.alerta, 6);
+      // zonas calientes: si uno se despierta, se despiertan los de al lado (manada)
+      if (z.caliente) for (const o of zombis) {
+        if (!o.vivo || o === z || o.despierto || o.encerrado || o.caliente !== z.caliente) continue;
+        const od = (o.g.position.x - z.g.position.x) ** 2 + (o.g.position.z - z.g.position.z) ** 2;
+        if (od < 20 * 20) { o.despierto = true; o.tirado = false; o.alerta = Math.max(o.alerta, 5); }
+      }
+    }
+    else if (z.despierto && d2 > (z.caliente && noche ? 54 : 46) * (z.caliente && noche ? 54 : 46) && z.alerta <= 0) z.despierto = false; // te perdieron
+    if (!z.despierto) {
+      z.velMult = 0;
+      if (!z.tirado) { // deambula cerca de donde estaba
+        const p = z.g.position; if (z.casaX === undefined) { z.casaX = p.x; z.casaZ = p.z; }
+        if (!z.wT || (z.wT -= dt) <= 0) { z.wT = 3 + Math.random() * 5; const a = Math.random() * 6.28, r = Math.random() * (z.caliente ? 7 : 4); z.wX = z.casaX + Math.cos(a) * r; z.wZ = z.casaZ + Math.sin(a) * r; }
+        const dx = z.wX - p.x, dz = z.wZ - p.z, dd = Math.hypot(dx, dz);
+        if (dd > 0.3) { const s = Math.min(dd, 0.45 * dt), nx = p.x + dx / dd * s, nz = p.z + dz / dd * s; if (libre(nx, nz, 0.35)) { p.x = nx; p.z = nz; z.g.rotation.y = Math.atan2(dx, dz); } else z.wT = 0; }
+      }
+    }
+  }
+  if (noche) {
+    if ((mvdRefT -= dt) <= 0) {
+      mvdRefT = 22 + Math.random() * 14;
+      let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
+      if ((R.refNoche || 0) < 4 && vivos < 50) {
+        const pts = mvd.refuerzos.filter(q => !enVistaMVD(q.x, q.z) && posValida(q.x, q.z));
+        if (pts.length) { const q = pts[Math.random() * pts.length | 0]; const z = spawnEn(Math.random() < 0.35 ? 'corredor' : 'normal', q.x, q.z, { alerta: 4 }); if (z) { R.refNoche = (R.refNoche || 0) + 1; if ((q.x - J.pos.x) ** 2 + (q.z - J.pos.z) ** 2 < 70 * 70) aviso(q.tipo === 'alcantarilla' ? 'Se oye una tapa de alcantarilla' : 'Se oye un portón al fondo'); } }
+      }
+    }
+  }
+  const c = mvd.cercana(J.pos.x, J.pos.z, 1.7, J.pos.y);
   if (c !== mvdCerca) {
     mvdCerca = c; const b = $('hist-usar');
-    if (c) { b.innerHTML = `${movil ? '👆' : mandoActivo ? glifo(BT.A) : '<kbd>E</kbd>'} ${c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : R.piezas.length >= 3 ? 'Subir al pesquero' : 'Pesquero (te faltan piezas)'}`; b.classList.remove('oculto'); interactuarFn = () => usarMVD(c); }
+    const txtP = c ? (c.tipo === 'npc' ? 'Hablar con ' + c.npc.nombre : c.tipo === 'mision' ? 'Agarrar ' + c.m.cosa : c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : c.tipo === 'puerta' ? (c.puerta.tipo === 'rompible' ? 'Echar la puerta' : 'Abrir la puerta') : c.tipo === 'alarma' ? 'Revisar el auto' : R.piezas.length >= 3 ? 'Subir al furgón' : 'Furgón del Flaco (te faltan piezas)') : '';
+    if (c) { b.innerHTML = `${movil ? '👆' : mandoActivo ? glifo(BT.A) : '<kbd>E</kbd>'} ${txtP}`; b.classList.remove('oculto'); interactuarFn = () => usarMVD(c); }
     else { b.classList.add('oculto'); interactuarFn = null; }
   }
   if (J.vida < 35 && R.mates > 0 && J.vida > 0) { R.mates--; J.vida = Math.min(J.vidaMax, J.vida + 40); aviso('Te tomaste un mate: +40'); sonido.plata(); hud(); }
-  mvd.update(tiempo, dt, J.pos.x, J.pos.z);
+  // v10.1: niebla (de noche y en Punta Carretas), zona segura de los comerciantes, la horda de la plaza
+  const nieb = MAPA.atmo.densidad * (noche ? 2.2 : 1) * (zn.caliente ? 1.25 : 1); scene.fog.density += (nieb - scene.fog.density) * Math.min(1, dt * 0.6);
+  if ((mvdTiroT -= dt) <= 0) for (const C of mvd.comerciantes) { if (C.id === 'chela' || C.id === 'facu') continue; for (const z of zombis) { if (!z.vivo || z.T.jefe) continue; const dx = z.g.position.x - C.centro.x, dz = z.g.position.z - C.centro.z, d2 = dx * dx + dz * dz; if (d2 < 8.5 * 8.5) {
+      const p0 = pesos, dl = Math.sqrt(d2) || 1; herir(z, 9999, true, { x: dx / dl, y: 0, z: dz / dl }, 2); pesos = p0; sonido.revolver(); mvdTiroT = 0.55;
+      if (tiempo > mvdNpcAviso && (C.centro.x - J.pos.x) ** 2 + (C.centro.z - J.pos.z) ** 2 < 900) { mvdNpcAviso = tiempo + 6; aviso(C.nombre + ': ' + ['¡Fuera de acá, finado!', '¡Andá a morder a la DGI!', '¡Acá no se fía ni se muerde!', '¡Tomá, bicho!'][Math.random() * 4 | 0]); } break; } } if (mvdTiroT > 0) break; }
+  if ((radioT -= dt) <= 0) { radioT = 70 + Math.random() * 50; aviso(RADIO[Math.random() * RADIO.length | 0]); }
+  const pz = mvd.cosas.find(q => q.id === 'alijo1');
+  if (pz && !R.eventos.plaza && (pz.p.x - J.pos.x) ** 2 + (pz.p.z - J.pos.z) ** 2 < 26 * 26) {
+    R.eventos.plaza = 'activa';
+    mvdPlaza = zombis.filter(z => z.vivo && z.caliente === 'plaza');
+    for (const z of mvdPlaza) { z.despierto = true; z.tirado = false; z.alerta = Math.max(z.alerta, 8); z.velMult = 1; }
+    aviso('¡La plaza está llena! Limpiala.'); sonido.oleada();
+  }
+  if (R.eventos.plaza === 'activa' && !mvdPlaza) mvdPlaza = zombis.filter(z => z.vivo && z.caliente === 'plaza');
+  if (pz && R.eventos.plaza === 'activa' && mvdPlaza && mvdPlaza.every(z => !z.vivo)) { R.eventos.plaza = 'hecho'; pz.visible = true; mvd.refrescar(tiempo); mensaje('Plaza limpia', 'Quedó un alijo en el medio de la plazoleta', false, 2.2); sonido.objetivo(); guardarMVD(); }
+  mvd.update(tiempo, dt, J.pos.x, J.pos.z, noche);
   if ((mvdGuardT += dt) > 15) { mvdGuardT = 0; guardarMVD(); }
-  if ((mvdHudT -= dt) <= 0) { mvdHudT = 0.12; hudMVD(l, zn, noche); }
+  if ((mvdHudT -= dt) <= 0) { mvdHudT = 0.12; hudMVD(null, zn, noche); }
 }
 const BOTIN_TXT = { comida: 'Comida y yerba: +1 mate', botiquin: 'Botiquín: +50 de vida y un mate', balas: 'Balas para tus armas', petardos: '3 petardos de fin de año', molotov: '2 botellas de grappa (molotov)', materiales: 'Tablas y clavos: +2 vallas', nada: 'Nada. Ni una moneda.', plata: 'Unas monedas y una caja de balas' };
 function usarMVD(c) {
@@ -3446,17 +3535,30 @@ function usarMVD(c) {
     if (falta.length) { aviso('Te falta ' + falta.map(k => PIEZAS[k]).join(', ')); sonido.clic(); return; }
     ganarMVD(); return;
   }
+  if (c.tipo === 'npc') { abrirTrueque(c.npc); return; }
+  if (c.tipo === 'puerta') {
+    const P = c.puerta;
+    if (P.tipo === 'rompible') { mvd.abrirPuerta(P.id); oir(c.p.x, c.p.z, 40); sonido.portazo ? sonido.portazo() : sonido.golpe(); aviso('¡Echaste la puerta! Hiciste un ruido de mil demonios'); }
+    else if ((R.llaves || []).includes(P.tipo)) { mvd.abrirPuerta(P.id); aviso('Abriste con la llave'); sonido.clic(); }
+    else { aviso('Está con llave'); sonido.clic(); }
+    mvdCerca = null; $('hist-usar').classList.add('oculto'); interactuarFn = null; guardarMVD(); hud(); return;
+  }
+  if (c.tipo === 'alarma') { c.abierto = true; oir(c.p.x, c.p.z, 55); sonido.pito ? sonido.pito() : sonido.oleada(); aviso('¡Alarma de auto! Los de la zona se vienen encima'); mvdCerca = null; $('hist-usar').classList.add('oculto'); interactuarFn = null; R.abiertos.push(c.id); guardarMVD(); return; }
   c.abierto = true; mvdCerca = null; $('hist-usar').classList.add('oculto'); interactuarFn = null;
-  if (c.tipo === 'cont') { R.abiertos.push(c.id); botinMVD(c.botin); }
+  if (c.tipo === 'mision') { R.abiertos.push(c.id); R.misiones[c.m.id] = 'encontrado'; c.visible = false; const N = mvd.comerciantes.find(q => q.id === c.m.npc); mensaje('¡' + c.m.cosa[0].toUpperCase() + c.m.cosa.slice(1) + '!', 'Llevásela a ' + N.nombre + ' (marcado en la brújula)', false); sonido.objetivo(); }
+  else if (c.tipo === 'cont') { R.abiertos.push(c.id); botinMVD(c.botin); }
   else if (c.tipo === 'nota') { R.notas.push(c.n); const P = perfilMVD(); if (!P.notas.includes(c.n)) P.notas.push(c.n); sonido.clic(); abrirNotas(c.n, true); }
   else if (c.tipo === 'secreto') { R.secretos.push(c.s); const P = perfilMVD(); if (!P.secretos.includes(c.s)) P.secretos.push(c.s); secretoMVD(c.s); }
   mvd.refrescar(tiempo); guardarMVD(); hud();
 }
 function botinMVD(b) {
   const R = mvdRun;
-  if (b.startsWith('pieza:')) { const k = b.slice(6); if (!R.piezas.includes(k)) R.piezas.push(k); mensaje('¡' + PIEZAS[k][0].toUpperCase() + PIEZAS[k].slice(1) + '!', R.piezas.length + '/3 piezas' + (R.piezas.length >= 3 ? ' · ¡al muelle del Buceo!' : ''), false); sonido.objetivo ? sonido.objetivo() : sonido.plata(); return; }
+  if (b.startsWith('pieza:')) { const k = b.slice(6); if (!R.piezas.includes(k)) R.piezas.push(k); mensaje('¡' + PIEZAS[k][0].toUpperCase() + PIEZAS[k].slice(1) + '!', R.piezas.length + '/3 piezas' + (R.piezas.length >= 3 ? ' · ¡al furgón del Flaco, portón norte!' : ''), false); sonido.objetivo ? sonido.objetivo() : sonido.plata(); return; }
+  if (b.startsWith('llave:')) { const k = b.slice(6); R.llaves = R.llaves || []; if (!R.llaves.includes(k)) R.llaves.push(k); aviso('Encontraste una llave'); sonido.objetivo ? sonido.objetivo() : sonido.plata(); return; }
   if (b.startsWith('arma:')) { const id = b.slice(5); const nueva = !tiene.has(id); tiene.add(id); const a = A(id); if (a.tipo === 'fuego') { cargador[id] = cargMax(a); reserva[id] = (reserva[id] || 0) + a.cargador * 2; } armarBarra(); elegirArma(id); aviso((nueva ? '¡Nueva arma! ' : 'Más balas: ') + a.nombre); sonido.plata(); return; }
+  if (b === 'alijo') { R.pesos = pesos += 90; lanzN.molotov += 2; J.blindaje = Math.min(100, J.blindaje + 50); for (const id of tiene) { const a = A(id); if (a.tipo === 'fuego' && reserva[id] !== Infinity) reserva[id] = (reserva[id] || 0) + a.cargador * 3; } hudLanz(); mensaje('★★ ¡Alijo!', '90 pesos, balas de sobra, 2 molotov y un chaleco', false); sonido.victoria(); return; }
   if (b === 'nota') b = 'balas';
+  rarezaMVD();
   if (b === 'comida') { R.mates++; J.vida = Math.min(J.vidaMax, J.vida + 10); }
   if (b === 'botiquin') { R.mates++; J.vida = Math.min(J.vidaMax, J.vida + 50); }
   if (b === 'balas' || b === 'plata') for (const id of tiene) { const a = A(id); if (a.tipo === 'fuego' && reserva[id] !== Infinity) reserva[id] = Math.min(resMax(a) * 2, (reserva[id] || 0) + a.cargador * (b === 'plata' ? 1 : 2)); }
@@ -3464,6 +3566,14 @@ function botinMVD(b) {
   if (b === 'molotov') lanzN.molotov = Math.min(LANZ.molotov.max + 2, lanzN.molotov + 2);
   if (b === 'materiales') vallasN += 2;
   hudLanz(); aviso(BOTIN_TXT[b] || b); b === 'nada' ? sonido.clic() : sonido.plata();
+}
+// v10.1: cada mueble puede traer algo más (raro 18 %, épico 5 %)
+function rarezaMVD() {
+  const r = Math.random();
+  if (r < 0.05) { const k = Math.random() * 3 | 0; if (k === 0) { pesos += 120; } else if (k === 1) { J.vidaMax += 10; J.vida = J.vidaMax; } else { lanzN.molotov += 2; lanzN.petardo += 2; hudLanz(); }
+    setTimeout(() => aviso('★★ ÉPICO: ' + ['120 pesos en un sobre', 'un alfajor Punta Ballena: +10 de vida máxima', '2 molotov y 2 petardos'][k]), 900); sonido.victoria(); }
+  else if (r < 0.23) { const k = Math.random() * 3 | 0; if (k === 0) pesos += 40; else if (k === 1) J.blindaje = Math.min(100, J.blindaje + 35); else { J.vida = Math.min(J.vidaMax, J.vida + 30); mvdRun.mates++; }
+    setTimeout(() => aviso('★ RARO: ' + ['40 pesos', 'una campera de cuero: +35 de blindaje', 'un termo lleno: +30 de vida y un mate'][k]), 900); }
 }
 function secretoMVD(id) {
   const S_ = SECRETOS.find(s => s[0] === id); mensaje('Secreto: ' + S_[4], S_[5], false); sonido.victoria ? sonido.victoria() : sonido.plata();
@@ -3477,12 +3587,86 @@ function ganarMVD() {
   const R = mvdRun, P = perfilMVD(); estado = 'fin'; disparando = false; autoDisparo = false; if (document.pointerLockElement) document.exitPointerLock();
   P.ganado = (P.ganado || 0) + 1; const min = Math.round(R.t / 60); if (!P.mejor || min < P.mejor) P.mejor = min; P.run = null; perfil.bajas += bajas; guardarPerfil(perfil);
   $('hist-usar').classList.add('oculto'); interactuarFn = null;
-  sonido.victoria(); mundo.fuegos(4); mundo.setAlba(1); mensaje('¡Zarpaste!', 'El Flaco Uno sale del Buceo con vos a bordo', false);
+  sonido.victoria(); mundo.fuegos(4); mundo.setAlba(1); capaJuego(false); $('mvd-hud').classList.add('oculto'); $('franjas').classList.add('on');
+  mvdEsc = { t: 0, msg: 0 }; scene.fog.density = MAPA.atmo.densidad;
   $('fin').classList.add('victoria'); $('fin-titulo').textContent = '¡Te fuiste de Montevideo!';
-  $('fin-sub').innerHTML = `Solo en MVD: llegaste al pesquero en <b>${min} min</b>.`;
+  $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.`;
   $('fin-stats').innerHTML = [[bajas, 'zombis'], [R.notas.length + '/' + NOTAS.length, 'notas'], [R.secretos.length + '/' + SECRETOS.length, 'secretos'], [R.abiertos.length, 'cosas revisadas']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
   $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min`; $('b-otra').textContent = 'Nueva partida';
-  setTimeout(() => { mostrar('fin'); capaJuego(false); }, 1800);
+  setTimeout(() => { mostrar('fin'); capaJuego(false); $('franjas').classList.remove('on'); }, 8200);
+}
+// ---- v10.1: comerciantes (trueque) y Doña Chela ----
+const darBalas = (n = 2) => { for (const id of tiene) { const a = A(id); if (a.tipo === 'fuego' && reserva[id] !== Infinity) reserva[id] = (reserva[id] || 0) + a.cargador * n; } };
+const pista = s => { if (!mvdRun.pistas.includes(s)) mvdRun.pistas.push(s); const S_ = SECRETOS.find(q => q[0] === s); aviso('Pista: ' + S_[4] + ' (marcado en el mapa)'); };
+function ofertasDe(id) {
+  const R = mvdRun, noHay = s => R.secretos.includes(s) || R.pistas.includes(s);
+  if (id === 'ruben') return [
+    { t: 'Balas para todos tus fierros', p: 40, f: () => darBalas(2) },
+    { t: 'Yerba Canarias y un termo: +2 mates', p: 35, f: () => { R.mates += 2; } },
+    { t: 'Petardos del 31 ×3', p: 30, f: () => { lanzN.petardo += 3; } },
+    { t: 'Vendas: +40 de vida ya', p: 25, f: () => { J.vida = Math.min(J.vidaMax, J.vida + 40); } },
+    { t: 'Pista: «lo que escondió el Tano»', p: 25, f: () => pista('tano'), no: noHay('tano') }];
+  if (id === 'negra') return [
+    { t: 'Cartuchos y balas (doble ración)', p: 70, f: () => darBalas(4) },
+    { t: 'Chaleco de pescador: +60 de blindaje', p: 90, f: () => { J.blindaje = Math.min(100, J.blindaje + 60); } },
+    { t: 'Bengalas que prenden: 2 molotov', p: 60, f: () => { lanzN.molotov += 2; } },
+    { t: 'Pista: el mate de oro del faro', p: 40, f: () => pista('obdulio'), no: noHay('obdulio') },
+    { t: 'Pista: lo que dejó el cuidacoches', p: 40, f: () => pista('cuidacoches'), no: noHay('cuidacoches') }];
+  if (id === 'pocho') return [
+    { t: 'Armar una molotov', p: 0, m: 2, f: () => { lanzN.molotov += 1; } },
+    { t: 'Armar vendas: +1 mate', p: 10, m: 1, f: () => { R.mates += 1; } },
+    { t: 'Chapa abulonada: +40 de blindaje', p: 40, m: 1, f: () => { J.blindaje = Math.min(100, J.blindaje + 40); } },
+    { t: 'Tablas para tapiar: +2 vallas', p: 30, f: () => { vallasN += 2; } },
+    { t: 'Pista: la radio de la 1B', p: 30, f: () => pista('radio'), no: noHay('radio') },
+    { t: 'Pista: la celda del fondo', p: 50, f: () => pista('plata'), no: noHay('plata') }];
+  return [];
+}
+let tqC = null;
+function abrirTrueque(C) {
+  tqC = C; const R = mvdRun;
+  if (estado === 'jugando') { estado = 'pausa'; soltarControles(); if (document.pointerLockElement) document.exitPointerLock(); }
+  $('tq-titulo').textContent = C.titulo; let linea = C.linea, of = ofertasDe(C.id);
+  const Q = MISIONES.find(q => q.npc === C.id), est = Q && R.misiones[Q.id], misOf = [];
+  if (Q) {
+    if (!est) { linea = (C.id === 'chela' ? '' : C.linea + ' ') + Q.pide; misOf.push({ t: '📜 Misión: traer ' + Q.cosa + ' (' + Q.lugar + ')', p: 0, f: () => { R.misiones[Q.id] = 'buscando'; const c = mvd.cosas.find(q => q.id === Q.id); c.visible = true; c.abierto = false; mvd.refrescar(tiempo); aviso('Misión: ' + Q.cosa + ' · ' + Q.lugar); } }); }
+    else if (est === 'buscando') linea = Q.espera;
+    else if (est === 'encontrado') { linea = Q.trae; misOf.push({ t: '🎁 Entregar ' + Q.cosa + ' · ' + Q.premio, p: 0, f: () => { R.misiones[Q.id] = 'hecha'; premioMision(Q.id); mensaje('Misión cumplida', C.nombre + ': ' + Q.premio, false); sonido.victoria(); } }); }
+    else if (C.id === 'chela' || C.id === 'facu') linea = Q.gracias;
+  }
+  of = misOf.concat(of);
+  $('tq-linea').textContent = '«' + linea + '»';
+  $('tq-plata').textContent = `Tenés $ ${pesos} · chatarra ${vallasN} · 🧉 ${R.mates}`;
+  const box = $('tq-ofertas'); box.innerHTML = '';
+  for (const o of of) {
+    const b = document.createElement('button'); b.className = 'sec'; const ok = !o.no && pesos >= o.p && vallasN >= (o.m || 0);
+    b.textContent = o.t + (o.no ? ' · (ya la tenés)' : (o.p ? ` · $${o.p}` : '') + (o.m ? ` · ${o.m} chatarra` : '')); b.disabled = !ok;
+    b.onclick = e => { e.preventDefault(); if (!ok) return; pesos -= o.p; vallasN -= (o.m || 0); o.f(); hudLanz(); sonido.plata(); guardarMVD(); hud(); abrirTrueque(C); };
+    box.appendChild(b);
+  }
+  mostrar('trueque');
+}
+clic('b-tq-volver', () => { tqC = null; seguir(); });
+function premioMision(id) {
+  const R = mvdRun;
+  if (id === 'brian') { R.mates += 2; pesos += 80; J.blindaje = Math.min(100, J.blindaje + 30); pista('cuidacoches'); pista('plata'); }
+  if (id === 'termo') { tiene.add('revolver'); const a = A('revolver'); cargador.revolver = cargMax(a); reserva.revolver = (reserva.revolver || 0) + a.cargador * 4; darBalas(2); armarBarra(); }
+  if (id === 'red') { J.vidaMax += 20; J.vida = J.vidaMax; }
+  if (id === 'bateria') { lanzN.molotov += 3; const P = perfilMVD(); P.skins = P.skins || []; if (!P.skins.includes('chapa')) P.skins.push('chapa'); guardarPerfil(perfil); revisarSkins(); }
+  if (id === 'pelota') { pista('radio'); pesos += 60; lanzN.petardo += 3; }
+  hudLanz(); armarBarra();
+}
+// la radio de los sobrevivientes: cada tanto se escucha algo
+const RADIO = ['📻 «…el furgón del Flaco sigue en el portón norte, repito, el portón norte…»', '📻 «…en el Cerro aguantamos, si alguien escucha, traigan pilas y yerba…»', '📻 «…no vayan a la plaza de Yi de noche, está llena, llena, LLENA…»', '📻 «…se pide a la población no salir de noche. Ni de día, bo.»', '📻 «…Peñarol y Nacional suspendidos hasta nuevo aviso. Y el aviso no va a venir…»', '📻 «…en el depósito de la aduana hay de todo, y de los malos también…»', '📻 «…el Pocho, el de la F-100, cambia cualquier cosa por chatarra…»', '📻 «…Marisa, si me escuchás, te espero en el portón. Firma: el Flaco.»'];
+let radioT = 45;
+// la escapada: letterbox, la cámara deja el muelle, sube y mira cómo el pesquero se va al río mientras amanece
+function animEscape(dt) {
+  const E = mvdEsc; E.t += dt; const b = mvd.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
+  const pos = new THREE.Vector3(b.x + 7, 3.2 + s * 14, b.z - 10 - s * 4), mira = new THREE.Vector3(b.x, 1.6 + s * 2, b.z + s * 20);
+  const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z;
+  camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  const L = [[0, '¡Arrancaste!', 'El furgón del Flaco tose, escupe humo… y sale por el portón'], [2.6, 'El barrio se queda atrás', 'La plazoleta, el conventillo, la seccional entre la niebla'], [5.2, 'Amanece sobre Montevideo', 'Marisa no llegó. Vos sí. Dale.']];
+  while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg === 1) mundo.fuegos(3); E.msg++; }
+  if (E.t > 8.2) { mvdEsc = null; }
 }
 // ---- HUD: brújula, mapita, inventario ----
 const PUNTOS_C = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
@@ -3495,18 +3679,18 @@ function hudMVD(l, zn, noche) {
   for (let k = -2; k <= 10; k++) { const a = k * 45, rel = ((a + deg + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<b style="left:${50 + rel / 1.6}%">${PUNTOS_C[((k % 8) + 8) % 8]}</b>`; }
   const marca = (p, cls) => { const ang = Math.atan2(-(p.x - J.pos.x), -(p.z - J.pos.z)), rel = ((((ang - yaw) * 180 / Math.PI) + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<i class="${cls}" style="left:${50 - rel / 1.6}%"></i>`; };
   marca(mvd.bote.p, 'bote');
+  for (const c of mvd.cosas) if ((c.tipo === 'secreto' && R.pistas.includes(c.s) && !c.abierto) || (c.tipo === 'mision' && c.visible && !c.abierto) || (c.tipo === 'npc' && MISIONES.some(q => q.npc === c.npc.id && R.misiones[q.id] === 'encontrado'))) marca(c.p, 'pieza');
   if (R.radio) for (const c of mvd.cosas) if (c.tipo === 'cont' && c.botin.startsWith('pieza:') && !c.abierto) marca(c.p, 'pieza');
   $('mvd-cinta').innerHTML = html;
-  $('mvd-inv').innerHTML = `<span>🧉 ${R.mates}</span><span>🪵 ${vallasN}</span><span>🗝 ${R.piezas.length}/3</span><span>📜 ${R.notas.length}/${NOTAS.length}</span><span>✦ ${R.secretos.length}/${SECRETOS.length}</span><span class="${noche ? 'noche' : ''}">${noche ? '🌙' : '☀️'}</span>`;
+  $('mvd-inv').innerHTML = `<span>🧉 ${R.mates}</span><span>🪵 ${vallasN}</span><span>🗝 ${R.piezas.length}/3</span><span>📜 ${R.notas.length}/${NOTAS.length}</span><span>✦ ${R.secretos.length}/${SECRETOS.length}</span><span class="${noche ? 'noche' : ''}">${noche ? '🌙 Noche' : '☀️ Día'} ${diasDe(R.t)}</span>`;
   if (!mapaG) return;
   const g = mapaG, W = mapaCv.width, E = W / 110, cs = Math.cos(yaw), sn = Math.sin(yaw);
   const pt = (x, z) => { const dx = x - J.pos.x, dz = z - J.pos.z; return [W / 2 + (dx * cs - dz * sn) * E, W / 2 + (dx * sn + dz * cs) * E]; };
   g.clearRect(0, 0, W, W); g.fillStyle = 'rgba(10,14,22,0.72)'; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 1, 0, 7); g.fill();
   g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 2, 0, 7); g.clip();
-  // la costa: la línea del muro
-  g.strokeStyle = 'rgba(90,150,220,0.8)'; g.lineWidth = 2; g.beginPath(); for (let i = Math.max(0, Math.round(l.i) - 40); i <= Math.min(NM, Math.round(l.i) + 40); i += 2) { const p = aMundo(i, -11, _vm), [x, y] = pt(p.x, p.z); i === Math.max(0, Math.round(l.i) - 40) ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
-  g.fillStyle = 'rgba(200,190,170,0.55)'; for (const L of mvd.locales) { const [x, y] = pt(L.centro.x, L.centro.z); g.fillRect(x - 4, y - 4, 8, 8); }
-  for (const c of mvd.cosas) { if (c.abierto && c.tipo !== 'bote') continue; if (c.tipo === 'secreto') continue; const [x, y] = pt(c.p.x, c.p.z); g.fillStyle = c.tipo === 'bote' ? '#ff4a3a' : c.tipo === 'nota' ? '#e8eef8' : (R.radio && c.botin.startsWith('pieza:')) ? '#ffd040' : 'rgba(255,200,80,0.55)'; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
+  g.fillStyle = 'rgba(70,70,78,0.7)'; for (const Mz of mvd.barrio.cuadras) { const [x0, y0] = pt(Mz.x0, Mz.z0), [x1, y1] = pt(Mz.x1, Mz.z1); g.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); }
+  g.fillStyle = 'rgba(200,190,170,0.7)'; for (const L of mvd.locales) { const [x, y] = pt(L.centro.x, L.centro.z); g.fillRect(x - 4, y - 4, 8, 8); }
+  for (const c of mvd.cosas) { if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'secreto' && !R.pistas.includes(c.s)) continue; const [x, y] = pt(c.p.x, c.p.z), k = c.tipo === 'npc' ? 5 : 3; g.fillStyle = c.tipo === 'bote' ? '#ff4a3a' : c.tipo === 'npc' ? '#40e0ff' : c.tipo === 'secreto' ? '#50ff80' : c.tipo === 'nota' || c.tipo === 'mision' ? '#e8eef8' : (R.radio && (c.botin || '').startsWith('pieza:')) ? '#ffd040' : 'rgba(255,200,80,0.55)'; g.fillRect(x - k / 2, y - k / 2, k, k); }
   g.fillStyle = '#ff3030'; for (const z of zombis) if (z.vivo) { const [x, y] = pt(z.g.position.x, z.g.position.z); g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   g.restore(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(W / 2, W / 2 - 6); g.lineTo(W / 2 - 4, W / 2 + 4); g.lineTo(W / 2 + 4, W / 2 + 4); g.fill();
 }
@@ -3514,6 +3698,7 @@ function hudMVD(l, zn, noche) {
 function abrirNotas(n, desdeJuego) {
   const P = perfilMVD(), vistas = modoMVD && mvdRun ? mvdRun.notas : P.notas;
   $('notas-lista').innerHTML = NOTAS.map((N, k) => vistas.includes(k) || P.notas.includes(k) ? `<button data-n="${k}" class="${k === n ? 'sel' : ''}">${N[3]}</button>` : `<button disabled>— sin encontrar —</button>`).join('');
+  { const RR = modoMVD && mvdRun ? mvdRun : (P.run || null), mis = RR && RR.misiones ? RR.misiones : {}; $('misiones-lista').innerHTML = '<b>Misiones</b> ' + MISIONES.map(Q => { const e = mis[Q.id]; return `<span class="mis ${e || 'nada'}">${e === 'hecha' ? '✔' : e === 'encontrado' ? '🎁' : e === 'buscando' ? '🔎' : '·'} ${e ? Q.cosa : '???'}${e === 'buscando' ? ' — ' + Q.lugar : e === 'encontrado' ? ' — volvé con quien te la pidió' : ''}</span>`; }).join(''); }
   const N = NOTAS[n]; $('notas-texto').innerHTML = N ? `<h3>${N[3]}</h3><p>${N[4]}</p>` : `<p>${P.notas.length}/${NOTAS.length} notas encontradas. Están en los locales y sobre la rambla.</p>`;
   document.querySelectorAll('#notas-lista [data-n]').forEach(b => b.onclick = () => abrirNotas(+b.dataset.n, desdeJuego));
   mvdDesdeNota = desdeJuego;
@@ -3529,7 +3714,7 @@ clic('b-mvd-nueva', () => { const P = perfilMVD(); if (P.run && !confirm('¿Empe
 clic('b-mvd-notas', () => abrirNotas(-1, false));
 clic('b-mvd-volver', () => mostrar('inicio'));
 
-window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
+window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
   /* v9 */ get culata() { return culataT; }, set mira(v) { apuntando = !!v; }, get mira() { return apuntando; }, get ads() { return adsK; }, get carga() { return { t: cargaT, lista: cargaLista }; }, get golpe() { return { ...golpeAct, paso: comboPaso, swingT, swingTot }; },
   ponerNivel(id, k, n) { (niveles[id] || (niveles[id] = {}))[k] = n; }, get fov() { return camera.fov; },
   get estado() { return estado; }, get oleada() { return oleada; }, set oleada(v) { oleada = v; }, get puntos() { return puntos; }, get bajas() { return bajas; },
@@ -3577,6 +3762,9 @@ window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), teclas, get estado
   puerto() { return { evento: eventoPuerto, abierta: mundo.puerto.abierta, puerta: mundo.puerto.puerta, i0: PUERTO_I0, lim: LIM_I1, grito: tiempo < GRITO[2] }; },
   efectos() { return { vainas: ef.vainas, gibs: ef.gibsActivos }; },
   ruido(r) { oir(J.pos.x, J.pos.z, r); },
+  sangreVivas() { return fis.sangre.vivasXYZ(); },
+  sangrePrueba(x, z) { return fis.sangre.manchaPrueba(x ?? J.pos.x, z ?? J.pos.z); },
+  sueloEn(x, z) { return modoMVD ? mvd.sueloEn(x, z, J.pos.y) : null; },
   medirIA(n = 600) { let t = 0; for (let i = 0; i < n; i++) { const a = performance.now(); simZombis(PASO); t += performance.now() - a; tiempo += PASO; } return { msIA: t / n, vivos: zombis.filter(z => z.vivo).length }; },
   set fuego(v) { disparando = v; }, get armaLista() { return cambioT <= 0 && cdArma <= 0 && recargaT <= 0; }, /* pruebas: el arma terminó de cambiar/recargar */ recargar, ciclarArma, pausar, seguir, jugar, aMenu, cerrarTienda, abrirTienda,
   tab(t) { tab = t; pintarTienda(); },
@@ -3694,7 +3882,7 @@ window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), teclas, get estado
   explosionPrueba(n = 5, dist = 9, junto = null) { // un explosivo con n zombis alrededor; lo revienta y devuelve el centro
     _f.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw));
     const cx = junto ? junto.x : J.pos.x + _f.x * dist, cz = junto ? junto.z : J.pos.z + _f.z * dist, cy = piso(local(cx, cz, {}).d);
-    const ex = spawn('explosivo', true); ex.sube = false; ex.g.position.set(cx, cy, cz); animarZombi(ex, 0.016, 1);
+    const ex = spawn('explosivo', true); if (!ex) return; ex.sube = false; ex.g.position.set(cx, cy, cz); animarZombi(ex, 0.016, 1);
     const anillo = [];
     for (let k = 0; k < n; k++) {
       const z = spawn('normal', true); if (!z) break; z.sube = false; const an = k / n * 6.283, r = 1.5 + (k % 3) * 0.8;

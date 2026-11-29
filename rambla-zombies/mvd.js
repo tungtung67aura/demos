@@ -1,192 +1,248 @@
-// v10 · SOLO EN MVD: modo mundo abierto. Locales donde se entra (cajas de paredes con puerta, adentro muebles y cosas para revisar),
-// notas de sobrevivientes, secretos, tres piezas para irse en el pesquero del Buceo. Todo se arma UNA vez con la costa de siempre:
-// una malla por local (cáscara) + una por interior (se apaga de lejos), luces y carteles en mallas compartidas. Colisiones: círculos
-// encadenados en las paredes (los usan jugador, zombis, balas y ragdolls sin tocar la física).
+// v11 · SOLO EN MVD: barrio cerrado (Ciudad Vieja / Cordón). Locales con interiores
+// amueblados, comerciantes, misiones y el furgón del Flaco en el portón norte.
+// Una malla de calle + una por manzana (culling) + una por interior (se apaga de lejos).
 import * as THREE from 'https://esm.sh/three@0.160.0';
-import { aMundo, muestras, NM } from './world.js';
+import { amueblar, crearCalle, COMERCIANTES, MISIONES } from './mvd2.js';
+import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
+export { COMERCIANTES, MISIONES, PISO_B, OX, OZ };
 
-export const PIER_I = NM * 0.5 + 102; // el muelle del Buceo (world.js crearPuerto)
-export const MVD_I0 = 46, MVD_I1 = 588;
-const ALTO = 3.4, PISO = 1.3, GR = 0.25;
+// compat: otros modos no usan esto, pero game.js todavía importa los nombres
+export const PIER_I = 0, MVD_I0 = 0, MVD_I1 = 0;
 
-// ---------- locales ----------
-// i: muestra, w: ancho (frente), p: fondo, dF: dónde arranca la fachada (d), tipo, nombre, color de fachada, toldo
-export const LOCALES = [
-  { id: 'almacen', i: 108, w: 10, p: 8, dF: 22, nombre: 'ALMACÉN DON TITO', color: 0xd8c39a, toldo: 0x2a7a3a },
-  { id: 'farmacia', i: 140, w: 8, p: 7, dF: 22, nombre: 'FARMACIA POCITOS', color: 0xe8ece8, toldo: 0x2a9a5a },
-  { id: 'apto', i: 172, w: 9, p: 8, dF: 22, nombre: 'APTO 1B · BENITO BLANCO', color: 0xb9a48a, toldo: 0x5a4a3a },
-  { id: 'kiosco', i: 214, w: 5, p: 4.5, dF: 22, nombre: 'KIOSCO LA ESQUINA', color: 0xe0b040, toldo: 0xc83a2a },
-  { id: 'comisaria', i: 286, w: 12, p: 9, dF: 22, nombre: 'SECCIONAL 10ª', color: 0x9aa8b8, toldo: 0x1a3a7a },
-  { id: 'boliche', i: 330, w: 10, p: 8, dF: 22, nombre: 'BOLICHE EL HACHA', color: 0x7a3a2a, toldo: 0x1a1a1a },
-  { id: 'ferreteria', i: 386, w: 9, p: 8, dF: 22, nombre: 'FERRETERÍA EL TORNILLO', color: 0xc8b070, toldo: 0xd08a20 },
-  { id: 'club', i: 520, w: 8, p: 6, dF: 22, nombre: 'CLUB DE PESCA PUNTA CARRETAS', color: 0x5a7a8a, toldo: 0x2a4a6a },
-  { id: 'parada', i: 250, w: 6, p: 2.4, dF: 13, nombre: 'PARADA 121 · CIUDADELA', color: 0x8a9aa8, toldo: 0x3a6a9a, abierta: true }
-];
-// cosas para revisar: [local, x, z, tipo de mueble, botín]   (x, z en el plano del local: x a lo ancho, z de la puerta (−) al fondo (+))
+const ALTO = 3.4, PISO = PISO_B, GR = 0.25;
+
+export const LOCALES = Object.entries(LOCALES_POS).map(([id, L], i) => ({ id, sem: i + 1, ...L }));
+
+// cosas para revisar: [local, x, z, tipo de mueble, botín]
 const C = [
   ['almacen', -3.8, 2.6, 'estante', 'comida'], ['almacen', 0, 2.6, 'estante', 'comida'], ['almacen', 3.6, 0.2, 'heladera', 'comida'], ['almacen', -3.6, -1.6, 'mostrador', 'plata'],
-  ['farmacia', -2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 0, -0.3, 'mostrador', 'botiquin'],
-  ['apto', -3.1, 2.6, 'cama', 'nada'], ['apto', 3.2, 2.8, 'ropero', 'balas'], ['apto', 3.3, -1.8, 'heladera', 'comida'], ['apto', -0.8, -0.6, 'mesa', 'nota'],
+  ['farmacia', -2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 0, -0.3, 'mostrador', 'llave:llave-poli'],
+  ['casa', -3.1, 2.6, 'cama', 'nada'], ['casa', 3.2, 2.8, 'ropero', 'balas'], ['casa', 3.3, -1.8, 'heladera', 'comida'], ['casa', -0.8, -0.6, 'mesa', 'nota'],
   ['kiosco', 0, 1.2, 'mostrador', 'petardos'], ['kiosco', -1.6, 1.4, 'heladera', 'comida'],
   ['comisaria', -4.6, 3.4, 'locker', 'pieza:llave'], ['comisaria', -3.4, 3.4, 'locker', 'balas'], ['comisaria', 0, -1.2, 'escritorio', 'arma:revolver'], ['comisaria', -4.6, -0.6, 'armero', 'arma:metralleta'], ['comisaria', 2.2, 3.4, 'cajon', 'balas'],
   ['boliche', -3.8, 2.8, 'barra', 'molotov'], ['boliche', -1.2, 2.8, 'barra', 'molotov'], ['boliche', 3.8, 2.6, 'heladera', 'comida'], ['boliche', 2.6, -1.4, 'mesa', 'plata'],
   ['ferreteria', -3.4, 2.6, 'estante', 'materiales'], ['ferreteria', 0, 2.6, 'estante', 'materiales'], ['ferreteria', 3.4, 2.6, 'estante', 'pieza:nafta'], ['ferreteria', -3.4, -1.6, 'mostrador', 'arma:machete'],
-  ['club', -2.8, 1.8, 'cajon', 'pieza:carta'], ['club', 2.8, 1.8, 'estante', 'balas'], ['club', 0, -0.6, 'mesa', 'comida']
+  ['escuela', -4.6, 2.6, 'escritorio', 'pieza:carta'], ['escuela', 0, 2.6, 'estante', 'comida'], ['escuela', 4.6, 2.6, 'cajon', 'balas'],
+  ['garaje', -3.0, 2.4, 'estante', 'materiales'], ['garaje', 3.6, 2.8, 'cajon', 'balas'], ['garaje', 2.2, -2.0, 'mostrador', 'molotov'],
+  ['conventillo', -3.2, 2.4, 'cama', 'nada'], ['conventillo', 3.6, 2.6, 'cajon', 'plata'], ['conventillo', 0, -0.2, 'mesa', 'comida'],
+  ['policlinica', -3.4, 3.2, 'estante', 'botiquin'], ['policlinica', 3.4, 3.2, 'estante', 'botiquin'], ['policlinica', 0, -1.6, 'escritorio', 'arma:escopeta'], ['policlinica', 4.0, -2.6, 'locker', 'botiquin'],
+  ['deposito', -5, 5, 'estante', 'materiales'], ['deposito', 5, 5, 'estante', 'balas'], ['deposito', 0, -6.4, 'mostrador', 'molotov'], ['deposito', 5, 0, 'cajon', 'alijo']
 ];
-// notas: [dónde (local o 'i,d'), x, z, título, texto]
 export const NOTAS = [
-  ['almacen', 1.5, -0.8, 'Libreta de fiado de Don Tito', 'Gómez, 2 yerbas. La de Benito Blanco, fiambre y pan. El Flaco del Buceo: nafta para el bote, dice que paga el lunes. No va a haber lunes. Yo me encierro y que sea lo que Dios quiera.'],
-  ['farmacia', -1, -2.3, 'Papelito pegado en la caja', 'No hay más ibuprofeno. No hay más nada. Si sos de los vivos: los que te muerden no tienen cura, no pierdas tiempo acá. Andá al agua, que al agua no se meten tanto.'],
-  ['apto', -0.8, -0.6, 'Carta de Marisa (1/4)', 'Flaco: si leés esto, estoy viva. Me fui del apartamento cuando reventaron la puerta del 2B. Voy a la seccional, dicen que la policía junta gente. Vos tenés el bote en el Buceo. No te vayas sin mí, hermano.'],
-  ['kiosco', 0.9, -0.6, 'Ticket del kiosco', 'Al dorso, en birome: "La radio de la 1B todavía anda. Debajo de la cama. Se escucha a los del puerto." Y abajo: "fuegos del 31, quedan dos cajas".'],
-  ['parada', 0, 0.2, 'Horario del 121 (tachado)', 'Alguien escribió encima: EL BONDI NO VIENE MÁS. CAMINEN POR LA RAMBLA, POR LA CALLE TE COMEN.'],
-  ['comisaria', 1.5, -2.2, 'Parte policial', 'Sector Buceo: se requisa llave de embarcación "Flaco Uno" a su propietario (detenido por disturbios). Queda en locker de evidencia, fila de la izquierda. Firmado: Sgto. Pereyra.'],
-  ['comisaria', -2, 1.8, 'Carta de Marisa (2/4)', 'Llegué a la seccional. No había nadie vivo. El Flaco estuvo preso acá, encontré su campera. La llave del bote la tienen en evidencia. Ahora sé adónde ir: al Buceo. Pero sin nafta ese bote no sale.'],
-  ['boliche', 0.6, 1.2, 'Servilleta del boliche', 'Ronda de grappa miel para todos los que quedamos. Si se arma, prendan las botellas: arde que da miedo. — El Hacha. PD: el chaleco del cuidacoches quedó en el baño, que alguien lo use.'],
+  ['almacen', 1.5, -0.8, 'Libreta de fiado de Don Tito', 'Gómez, 2 yerbas. La de Yi, fiambre y pan. El Flaco del portón: nafta para el furgón, dice que paga el lunes. No va a haber lunes. Yo me encierro y que sea lo que Dios quiera.'],
+  ['farmacia', -1, -2.3, 'Papelito pegado en la caja', 'No hay más ibuprofeno. No hay más nada. Si sos de los vivos: los que te muerden no tienen cura, no pierdas tiempo acá. La policlínica de al lado está peor. La llave la dejó la doctora acá en el mostrador; si entrás, que sea con todo.'],
+  ['casa', -0.8, -0.6, 'Carta de Marisa (1/4)', 'Flaco: si leés esto, estoy viva. Me fui de la casa cuando reventaron la puerta del conventillo. Voy a la seccional, dicen que la policía junta gente. Vos tenés el furgón en el portón norte. No te vayas sin mí, hermano.'],
+  ['kiosco', 0.9, -0.6, 'Ticket del kiosco', 'Al dorso, en birome: "La radio de los Méndez todavía anda. Debajo de la cama. Se escucha a los del portón." Y abajo: "fuegos del 31, quedan dos cajas".'],
+  ['parada', 0, 0.2, 'Horario del 121 (tachado)', 'Alguien escribió encima: EL BONDI NO VIENE MÁS. EL 121 TAPÓ LA CIUDADELA. CAMINEN POR EL CALLEJÓN, POR LA PLAZA TE COMEN.'],
+  ['comisaria', 1.5, -2.2, 'Parte policial', 'Sector Ciudadela: se requisa llave de furgón "Flaco" a su propietario (detenido por disturbios). Queda en locker de evidencia, fila de la izquierda. Firmado: Sgto. Pereyra.'],
+  ['comisaria', -2, 1.8, 'Carta de Marisa (2/4)', 'Llegué a la seccional. No había nadie vivo. El Flaco estuvo preso acá, encontré su campera. La llave del furgón la tienen en evidencia. Ahora sé adónde ir: el portón norte. Pero sin nafta esa kombi no sale.'],
+  ['boliche', 0.6, 1.2, 'Servilleta del boliche', 'Ronda de grappa miel para todos los que quedamos. Si se arma,prendan las botellas: arde que da miedo. — El Hacha. PD: el chaleco del cuidacoches quedó en el baño, que alguien lo use.'],
   ['ferreteria', 1.2, -1.6, 'Lista del Tornillo', 'Bidones de nafta: estante del fondo, a la derecha. Machete en el mostrador. Clavos y tablas para tapiar: todo lo que quieran, total ya no cobro.'],
-  ['club', 1.2, -1.8, 'Carta de Marisa (3/4)', 'Tengo la llave y la nafta. Me falta la carta del río: sin la carta no paso los bancos de arena. El Flaco la guardaba en el cajón del club. Hay tanta niebla en Punta Carretas que no veo ni el faro.'],
-  ['520,-6', 0, 0, 'Carta de Marisa (4/4)', 'Si alguien encuentra esto: el pesquero rojo está al final del muelle del Buceo. Con la llave, la nafta y la carta, sale. Yo no llegué. Vos sí podés. Dale.'],
-  ['300,-6', 0, 0, 'Grafiti en la baranda', '"EL TANO ESCONDIÓ SUS COSAS DETRÁS DEL KIOSCO. LO VI." — y una flecha mal pintada que apunta para Pocitos.'],
-  ['140,-6', 0, 0, 'Diario de un guardavidas', 'Día 3. Del agua salen más de los que entran. Al mediodía se calman; de noche ni te asomes a la arena. Si tenés que caminar, caminá de día.']
+  ['escuela', 1.2, -1.8, 'Carta de Marisa (3/4)', 'Tengo la llave y la nafta. Me falta el salvoconducto: sin la carta no me dejan pasar el portón. El Flaco la guardaba en el escritorio de la maestra Silvia, Escuela Nº 17. Hay una niebla en la plaza que no se ve la fuente.'],
+  ['@-6.4,46', 0, 0, 'Carta de Marisa (4/4)', 'Si alguien encuentra esto: el furgón marrón está en el portón norte, contra las barricadas. Con la llave, la nafta y el salvoconducto, sale. Yo no llegué. Vos sí podés. Dale.'],
+  ['@-40,8', 0, 0, 'Grafiti en la medianera', '"EL TANO ESCONDIÓ SUS COSAS DETRÁS DEL KIOSCO. LO VI." — y una flecha mal pintada que apunta al kiosco de Yi.'],
+  ['@-16.6,14', 0, 0, 'Diario de un vecino', 'Día 3. De la plaza salen más de los que entran. Al mediodía se calman; de noche ni te asomes a la fuente. Si tenés que caminar, caminá de día. Los del depósito no duermen nunca.']
 ];
-// secretos: [id, dónde, x, z, título, texto]
 export const SECRETOS = [
-  ['tano', 'kiosco', 0, 3.4, 'El escondite del Tano', 'Detrás del kiosco, debajo de unas chapas: una escopeta, cartuchos y dos molotov.'],
-  ['obdulio', '566,-9', 0, 0, 'El mate de oro', 'Un mate de oro entre las rocas del faro. Lo tomás y te sentís como en el 50: +25 de vida máxima.'],
-  ['radio', 'apto', -3.1, 2.6, 'La radio de la 1B', 'Debajo de la cama, una radio a pilas: "...el Flaco Uno sigue en el muelle... llave en la seccional, nafta en el Tornillo, carta en el club...". Las piezas quedan en el mapa.'],
+  ['tano', 'kiosco', -1.4, -1.2, 'El escondite del Tano', 'En la trastienda del kiosco, debajo de unas chapas: una escopeta, cartuchos y dos molotov.'],
+  ['obdulio', '@-46.2,49.4', 0, 0, 'El mate de oro', 'Un mate de oro en la azotea de los Méndez, al lado de la antena. Lo tomás y te sentís como en el 50: +25 de vida máxima.'],
+  ['radio', 'casa', -3.1, 2.6, 'La radio de los Méndez', 'Debajo de la cama, una radio a pilas: "...el furgón del Flaco sigue en el portón norte... llave en la seccional, nafta en el Tornillo, salvoconducto en la escuela...". Las piezas quedan en el mapa.'],
   ['plata', 'comisaria', 4.6, 3.6, 'El facón de plata', 'En la celda del fondo, envuelto en un poncho: un facón con cabo de plata. Nueva apariencia de arma: "Plata del Cerro".'],
   ['cuidacoches', 'boliche', 4.2, -2.6, 'El chaleco del cuidacoches', 'En el baño del boliche, el chaleco flúo del cuidacoches de la esquina. Para las balas no sé, para las mordidas sí: blindaje lleno.']
 ];
-export const PIEZAS = { llave: 'la llave del Flaco Uno', nafta: 'el bidón de nafta', carta: 'la carta del río' };
+export const PIEZAS = { llave: 'la llave del furgón', nafta: 'el bidón de nafta', carta: 'el salvoconducto' };
 
-const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-function marco(L) { // matriz local → mundo del local: x a lo largo de la costa, z hacia la ciudad, origen en el centro del piso
-  const m = muestras[Math.round(L.i)], t = m.t.clone().normalize(), n = m.n.clone().normalize(), o = aMundo(L.i, L.dF + L.p / 2);
-  return new THREE.Matrix4().makeBasis(t, Y, n).setPosition(o.x, PISO, o.z);
-}
+const _v = new THREE.Vector3();
+function marco(L) { return marcoXZ(L.x, L.z, L.ry, PISO); }
 function pint(g, hex, k = 1) { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex).multiplyScalar(k), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; }
 function unir(gs) {
+  if (!gs.length) return new THREE.BufferGeometry();
   let n = 0; for (const g of gs) n += g.attributes.position.count;
   const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0;
-  for (const g of gs) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
+  for (const g of gs) { P.set(g.attributes.position.array, o * 3); if (g.attributes.normal) N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
   const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.BufferAttribute(P, 3)); r.setAttribute('normal', new THREE.BufferAttribute(N, 3)); r.setAttribute('color', new THREE.BufferAttribute(Cc, 3)); r.computeBoundingSphere(); return r;
 }
 const caja = (w, h, d, x, y, z, hex, k) => pint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), hex, k);
-// muebles: [w, h, d, color]
 const MUEBLE = { estante: [2.4, 2.0, 0.5, 0x8a6a4a], heladera: [0.9, 1.9, 0.8, 0xdadada], mostrador: [2.6, 1.05, 0.7, 0x6a4a30], cama: [1.4, 0.55, 2.0, 0x8a3a3a], ropero: [1.4, 2.1, 0.6, 0x5a3a24], mesa: [1.2, 0.78, 0.8, 0x7a5a3a],
   locker: [0.9, 1.9, 0.5, 0x5a6a7a], escritorio: [1.8, 0.8, 0.9, 0x4a3a2a], armero: [0.6, 1.9, 1.6, 0x3a4a3a], cajon: [1.0, 0.7, 0.7, 0x7a6a4a], barra: [2.4, 1.1, 0.7, 0x4a2418] };
 
 export function crearMVD(scene) {
-  const col = [], cascaras = [], trozos = [], interiores = [], lamparas = [], cosas = [], puntos = [];
+  const col = [], halos = [], interiores = [], lamparas = [], cosas = [], puertas = [];
   const matV = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   const matLuz = new THREE.MeshBasicMaterial({ vertexColors: true });
-  // carteles: un solo lienzo, una fila por local
-  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 64 * 16; const g2 = cv.getContext('2d');
+  const matI = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: 0x2a2014, emissiveIntensity: 1 });
+  const mvdG = new THREE.Group(); mvdG.name = 'mvd-barrio'; scene.add(mvdG);
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 64 * 32; const g2 = cv.getContext('2d');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const pintarCarteles = () => LOCALES.forEach((L, k) => { const y = k * 64; g2.fillStyle = '#' + new THREE.Color(L.toldo).getHexString(); g2.fillRect(0, y, 1024, 64); g2.strokeStyle = '#f2ead8'; g2.lineWidth = 4; g2.strokeRect(4, y + 4, 1016, 56); g2.fillStyle = '#f8f0dc'; g2.font = 'bold 40px Bangers, Impact, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(L.nombre, 512, y + 34, 990); tex.needsUpdate = true; });
-  pintarCarteles(); if (document.fonts) document.fonts.load('40px Bangers').then(pintarCarteles).catch(() => {});
+  const pintarCarteles = () => LOCALES.forEach((L, k) => { const y = k * 64; g2.fillStyle = '#' + new THREE.Color(L.toldo).getHexString(); g2.fillRect(0, y, 1024, 64); g2.strokeStyle = '#f2ead8'; g2.lineWidth = 4; g2.strokeRect(4, y + 4, 1016, 56); g2.fillStyle = '#f8f0dc'; g2.font = 'bold 36px Bangers, Impact, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(L.nombre, 512, y + 34, 990); tex.needsUpdate = true; });
+  const extra = [];
+  const pintarExtra = () => extra.forEach(([txt, fondo, tinta], k) => { const y = (LOCALES.length + k) * 64; g2.fillStyle = fondo; g2.fillRect(0, y, 1024, 64); g2.strokeStyle = tinta; g2.globalAlpha = 0.5; g2.lineWidth = 3; g2.strokeRect(5, y + 5, 1014, 54); g2.globalAlpha = 1; g2.fillStyle = tinta; g2.font = 'bold 36px Bangers, Impact, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(txt, 512, y + 34, 990); tex.needsUpdate = true; });
+  const pintarTodo = () => { pintarCarteles(); pintarExtra(); };
+  const cartelExtra = (txt, fondo, tinta, w, h, x, y, z, ry, M) => { let k = extra.findIndex(e => e[0] === txt); if (k < 0) { if (LOCALES.length + extra.length >= 32) return; extra.push([txt, fondo, tinta]); k = extra.length - 1; }
+    const fila = LOCALES.length + k, cg = new THREE.PlaneGeometry(w, h).rotateY(ry); const uv = cg.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setY(q, 1 - (fila + 1 - uv.getY(q)) / 32); uv.needsUpdate = true;
+    cg.translate(x, y, z); cartelGeos.push(cg.applyMatrix4(M)); };
+  pintarCarteles(); if (document.fonts) document.fonts.load('36px Bangers').then(() => pintarTodo()).catch(() => {});
   const cartelGeos = [];
-  const muro = (M, x0, z0, x1, z1, top = PISO + ALTO) => { // colisión: círculos cada 0.5 m sobre el segmento (en el plano local)
+  const muro = (M, x0, z0, x1, z1, top = PISO + ALTO) => {
     const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 0.5));
     for (let k = 0; k <= n; k++) { _v.set(x0 + (x1 - x0) * k / n, 0, z0 + (z1 - z0) * k / n).applyMatrix4(M); col.push({ x: _v.x, z: _v.z, r: 0.3, rb: 0.3, top, mvd: true }); }
   };
-  const bloque = (M, x, z, w, d, top) => { // mueble: círculos que cubren el rectángulo
+  const bloque = (M, x, z, w, d, top) => {
     const nx = Math.max(1, Math.round(w / 0.7)), nz = Math.max(1, Math.round(d / 0.7)), r = Math.max(w / nx, d / nz) * 0.62;
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) { _v.set(x - w / 2 + (a + 0.5) * w / nx, 0, z - d / 2 + (b + 0.5) * d / nz).applyMatrix4(M); col.push({ x: _v.x, z: _v.z, r, rb: r, top: PISO + top, mvd: true }); }
   };
   const aW = (M, x, z, out = new THREE.Vector3()) => out.set(x, 0, z).applyMatrix4(M);
+
+  const calle = [], gente = [], fuegos = [], edif = {};
+  const barrio = crearBarrio({ geo: calle, edif, bloque, halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), luz: lamparas });
+
   LOCALES.forEach((L, k) => {
     const M = marco(L); L.M = M; L.Mi = M.clone().invert(); const w = L.w, p = L.p, hw = w / 2, hp = p / 2, puerta = L.abierta ? w - 1 : 1.7, ph = 2.4;
     const sh = [], it = [];
-    if (L.abierta) { // parada: techo y panel del fondo
+    if (L.abierta) {
       sh.push(caja(w, 0.12, p, 0, 2.6, 0, 0x6a7a88), caja(w, 2.2, 0.08, 0, 0.3, hp - 0.05, 0x9ab4c8, 0.8), caja(0.1, 2.6, 0.1, -hw + 0.1, 0, -hp + 0.1, 0x5a5a5a), caja(0.1, 2.6, 0.1, hw - 0.1, 0, -hp + 0.1, 0x5a5a5a), caja(w * 0.7, 0.45, 0.4, 0, 0, hp - 0.4, 0x4a4a4a));
       muro(M, -hw, hp, hw, hp, PISO + 2.2); bloque(M, 0, hp - 0.4, w * 0.7, 0.4, 0.45);
       L.ent = aW(M, 0, -hp - 0.6); L.centro = aW(M, 0, 0);
+      amueblar(L, { it, luz: [], bloque() {}, muro() {}, cartel: (t, f, ti, w2, h2, x, y, z, ry) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), halo() {} });
     } else {
-      sh.push(caja(w, 0.06, p, 0, -0.04, 0, 0x4a4440)); // piso
-      sh.push(caja(w, 0.25, p + 0.3, 0, ALTO, 0.15, L.color, 0.8)); // techo
-      sh.push(caja(w, ALTO, GR, 0, 0, hp, L.color, 0.9), caja(GR, ALTO, p, -hw, 0, 0, L.color, 0.85), caja(GR, ALTO, p, hw, 0, 0, L.color, 0.85)); // fondo y costados
-      const lado = (w - puerta) / 2; // frente con hueco de puerta
+      sh.push(caja(w, 0.06, p, 0, -0.04, 0, 0x4a4440));
+      sh.push(caja(w, 0.25, p + 0.3, 0, ALTO, 0.15, L.color, 0.8));
+      sh.push(caja(w, ALTO, GR, 0, 0, hp, L.color, 0.9), caja(GR, ALTO, p, -hw, 0, 0, L.color, 0.85), caja(GR, ALTO, p, hw, 0, 0, L.color, 0.85));
+      const lado = (w - puerta) / 2;
       sh.push(caja(lado, ALTO, GR, -hw + lado / 2, 0, -hp, L.color), caja(lado, ALTO, GR, hw - lado / 2, 0, -hp, L.color), caja(puerta, ALTO - ph, GR, 0, ph, -hp, L.color));
-      sh.push(caja(w + 0.6, 0.12, 1.2, 0, ph + 0.35, -hp - 0.6, L.toldo)); // toldo
-      if (lado > 1.6) for (const s of [-1, 1]) sh.push(caja(lado - 0.9, 1.2, 0.06, s * (hw - lado / 2), 0.9, -hp - 0.14, 0x16222e)); // vidrieras oscuras
-      sh.push(caja(puerta + 0.2, 0.08, 0.3, 0, ph, -hp - 0.05, 0x2a2420)); // dintel
-      // interior: piso de baldosa (damero), zócalo, lámpara y muebles
+      sh.push(caja(w + 0.6, 0.12, 1.2, 0, ph + 0.35, -hp - 0.6, L.toldo));
+      if (lado > 1.6) for (const s of [-1, 1]) sh.push(caja(lado - 0.9, 1.2, 0.06, s * (hw - lado / 2), 0.9, -hp - 0.14, 0x16222e));
+      sh.push(caja(puerta + 0.2, 0.08, 0.3, 0, ph, -hp - 0.05, 0x2a2420));
       for (let a = 0; a < Math.ceil(w); a++) for (let b = 0; b < Math.ceil(p); b++) if ((a + b) % 2) it.push(caja(Math.min(1, w - a), 0.01, Math.min(1, p - b), -hw + a + 0.5, 0.02, -hp + b + 0.5, 0x8a8478));
       it.push(caja(w - 0.5, 0.18, 0.04, 0, 0, hp - 0.15, 0x2a2420), caja(0.04, 0.18, p - 0.5, -hw + 0.15, 0, 0, 0x2a2420), caja(0.04, 0.18, p - 0.5, hw - 0.15, 0, 0, 0x2a2420));
-      lamparas.push(caja(0.9, 0.06, 0.25, 0, ALTO - 0.08, 0, 0xfff0c0).applyMatrix4(M));
       muro(M, -hw, hp, hw, hp); muro(M, -hw, -hp, -hw, hp); muro(M, hw, -hp, hw, hp);
       muro(M, -hw, -hp, -hw + lado - 0.15, -hp); muro(M, hw - lado + 0.15, -hp, hw, -hp);
       L.ent = aW(M, 0, -hp - 1.0); L.adentro = aW(M, 0, -hp + 1.2); L.centro = aW(M, 0, 0);
-      // decorado por tipo (sin botín)
+      { const luz = []; amueblar(L, { it, luz, bloque: (x, z, w2, d2, top) => bloque(M, x, z, w2, d2, top), muro: (a, b, c, d2) => muro(M, a, b, c, d2), cartel: (t, f, ti, w2, h2, x, y, z, ry) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z).applyMatrix4(M), 0) }); for (const g of luz) lamparas.push(g.applyMatrix4(M)); }
       if (L.id === 'comisaria') { for (let q = 0; q < 3; q++) it.push(caja(0.05, 2.4, 0.05, 3.1 + q * 0.45, 0, 2.6, 0x6a6a70)); it.push(caja(2.4, 0.5, 0.8, 4.6 - 0.6, 0, 3.8, 0x5a5a5a)); muro(M, 3.0, 2.6, 4.0, 2.6, PISO + 2.4); it.push(caja(0.6, 1.0, 0.6, -1.6, 0, -1.4, 0x3a3a3a)); }
       if (L.id === 'boliche') { it.push(caja(0.5, 0.75, 0.5, -0.6, 0, 0.6, 0x5a2a18), caja(0.5, 0.75, 0.5, 1.0, 0, 0.8, 0x5a2a18)); it.push(caja(0.08, ALTO, 0.8, 3.0, 0, -2.0, 0x4a2418)); muro(M, 3.0, -1.6, 3.0, -2.4); }
-      if (L.id === 'apto') { it.push(caja(0.08, ALTO, 3.0, 1.0, 0, hp - 1.5, L.color, 0.7)); muro(M, 1.0, hp - 3.0, 1.0, hp); it.push(caja(1.8, 0.8, 0.8, -2.6, 0, -2.4, 0x3a5a7a)); bloque(M, -2.6, -2.4, 1.8, 0.8, 0.8); }
-      if (L.id === 'club') { it.push(caja(3.6, 0.08, 0.8, 0, 1.8, hp - 0.3, 0x7a5a3a), caja(0.4, 0.4, 0.4, -2.0, 0, -1.8, 0x2a6a9a), caja(0.04, 1.2, 1.4, hw - 0.2, 1.0, 0, 0xc8c8c8)); }
+      if (L.id === 'casa') { it.push(caja(0.08, ALTO, 3.0, 1.0, 0, hp - 1.5, L.color, 0.7)); muro(M, 1.0, hp - 3.0, 1.0, hp); it.push(caja(1.8, 0.8, 0.8, -2.6, 0, -2.4, 0x3a5a7a)); bloque(M, -2.6, -2.4, 1.8, 0.8, 0.8); }
+      if (L.cerrado) {
+        const dg = caja(puerta - 0.05, ph, 0.1, 0, 0, -hp, 0x4a3a28);
+        const mP = new THREE.Mesh(dg.applyMatrix4(M), matV); mvdG.add(mP);
+        const pta = aW(M, 0, -hp);
+        puertas.push({ id: L.id, L, mesh: mP, abierto: false, tipo: L.cerrado, p: aW(M, 0, -hp - 0.55), y: PISO + 1.2, cx: pta.x, cz: pta.z, r: 1.05 });
+      }
     }
-    // cartel: plano con su fila del lienzo
-    { const cg = new THREE.PlaneGeometry(Math.min(w, 9), 0.7).rotateY(Math.PI); const uv = cg.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setY(q, 1 - (k + 1 - uv.getY(q)) / 16); uv.needsUpdate = true;
+    { const cg = new THREE.PlaneGeometry(Math.min(w, 9), 0.7).rotateY(Math.PI); const uv = cg.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setY(q, 1 - (k + 1 - uv.getY(q)) / 32); uv.needsUpdate = true;
       cg.translate(0, L.abierta ? 3.0 : ph + 0.85, -hp - (L.abierta ? 0.06 : 0.17)); cartelGeos.push(cg.applyMatrix4(M)); }
-    const tr = L.i < 200 ? 0 : L.i < 360 ? 1 : 2; (trozos[tr] || (trozos[tr] = [])).push(...sh.map(gg => gg.applyMatrix4(M))); // cáscaras en 3 tandas: 3 llamadas en vez de 9
-    if (it.length) { const mI = new THREE.Mesh(unir(it.map(gg => gg.applyMatrix4(M))), matV); scene.add(mI); interiores.push({ m: mI, L }); }
+    // cáscara a la manzana más cercana
+    const mid = (barrio.manzanas.find(m => L.centro.x >= m.x0 && L.centro.x <= m.x1 && L.centro.z >= m.z0 && L.centro.z <= m.z1) || barrio.manzanas[0]).id;
+    (edif[mid] || (edif[mid] = [])).push(...sh.map(gg => gg.applyMatrix4(M)));
+    if (it.length) { const mI = new THREE.Mesh(unir(it.map(gg => gg.applyMatrix4(M))), matI); mvdG.add(mI); interiores.push({ m: mI, L }); }
     L.muebles = [];
   });
-  // muebles con botín
+
   const geoMueble = [];
   C.forEach(([lid, x, z, tipo, botin], q) => {
     const L = LOCALES.find(l => l.id === lid), [w, h, d, hex] = MUEBLE[tipo];
+    if (!L) return;
     geoMueble.push(caja(w, h, d, x, 0, z, hex).applyMatrix4(L.M)); bloque(L.M, x, z, w, d, h);
     const frente = aW(L.M, x, z - d / 2 - 0.55); cosas.push({ id: 'c' + q, tipo: 'cont', mueble: tipo, botin, L, p: frente, y: PISO + Math.min(h, 1.2), abierto: false });
   });
-  for (const t of trozos) if (t) { const mS = new THREE.Mesh(unir(t), matV); mS.geometry.computeBoundingSphere(); scene.add(mS); cascaras.push(mS); }
-  { const mM = new THREE.Mesh(unir(geoMueble), matV); scene.add(mM); interiores.push({ m: mM, L: null, todos: true }); }
-  const mLuz = new THREE.Mesh(unir(lamparas), matLuz); scene.add(mLuz);
+
+  const comerciantes = crearCalle({ geo: calle, luz: lamparas, gente, bloque, halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), marco: marcoXZ });
+  const mC = new THREE.Mesh(unir(calle), matV); mvdG.add(mC);
+  const mGente = new THREE.Mesh(unir(gente), matV); mvdG.add(mGente);
+  pintarExtra();
+
+  const nH = halos.length / 2 + fuegos.length, gH = new THREE.BufferGeometry(), hP = new Float32Array(nH * 3), hC = new Float32Array(nH * 3);
+  { let k = 0; for (let q = 0; q < halos.length; q += 2) { const v = halos[q], c = halos[q + 1] ? [0.9, 0.7, 0.4] : [0.55, 0.45, 0.3]; hP.set([v.x, v.y, v.z], k * 3); hC.set(c, k * 3); k++; } for (const v of fuegos) { hP.set([v.x, v.y, v.z], k * 3); hC.set([1, 0.45, 0.12], k * 3); k++; } }
+  gH.setAttribute('position', new THREE.BufferAttribute(hP, 3)); gH.setAttribute('color', new THREE.BufferAttribute(hC, 3));
+  const cvH = document.createElement('canvas'); cvH.width = cvH.height = 64; { const gh = cvH.getContext('2d'), gr = gh.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gh.fillStyle = gr; gh.fillRect(0, 0, 64, 64); }
+  const matHalo = new THREE.PointsMaterial({ size: 2.4, map: new THREE.CanvasTexture(cvH), vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mHalos = new THREE.Points(gH, matHalo); mvdG.add(mHalos);
+
+  const manzanaM = [];
+  for (const Mz of barrio.manzanas) {
+    const gs = edif[Mz.id]; if (!gs || !gs.length) continue;
+    const m = new THREE.Mesh(unir(gs), matV); m.geometry.computeBoundingSphere(); mvdG.add(m);
+    manzanaM.push({ m, M: Mz });
+  }
+  { const mM = new THREE.Mesh(unir(geoMueble), matV); mvdG.add(mM); interiores.push({ m: mM, L: null, todos: true }); }
+  if (lamparas.length) { const mLuz = new THREE.Mesh(unir(lamparas), matLuz); mvdG.add(mLuz); }
   const cartelMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-  { const gg = new THREE.BufferGeometry(); const cns = cartelGeos.map(c => c.index ? c.toNonIndexed() : c); let n = 0; for (const c of cns) n += c.attributes.position.count; const P = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0; for (const cn of cns) { P.set(cn.attributes.position.array, o * 3); U.set(cn.attributes.uv.array, o * 2); o += cn.attributes.position.count; } gg.setAttribute('position', new THREE.BufferAttribute(P, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(U, 2)); scene.add(new THREE.Mesh(gg, cartelMat)); }
-  // notas, secretos, piezas: dónde quedan
-  const lugar = (donde, x, z) => { if (donde.includes(',')) { const [i, d] = donde.split(',').map(Number); return aMundo(i, d); } const L = LOCALES.find(l => l.id === donde); return aW(L.M, x, z); };
-  NOTAS.forEach(([donde, x, z], q) => { const p = lugar(donde, x, z); cosas.push({ id: 'n' + q, tipo: 'nota', n: q, p, L: LOCALES.find(l => l.id === donde && Math.abs(x) < l.w / 2 && Math.abs(z) < l.p / 2), y: PISO + (donde.includes(',') ? 0.5 : 0.95), abierto: false }); });
-  SECRETOS.forEach(([id, donde, x, z], q) => { const p = lugar(donde, x, z); cosas.push({ id: 's' + id, tipo: 'secreto', s: id, n: q, p, L: LOCALES.find(l => l.id === donde && Math.abs(x) < l.w / 2 && Math.abs(z) < l.p / 2), y: (donde.includes(',') ? 2.0 : PISO) + 0.3, abierto: false }); });
-  // el pesquero: la salida
-  const _b0 = aMundo(PIER_I, -30), _b1 = aMundo(PIER_I + 1, -30), _bl = Math.hypot(_b1.x - _b0.x, _b1.z - _b0.z) || 1; // borde del muelle, al lado del pesquero rojo (world.js: casco en PIER_I+6, d -30)
-  const bote = { id: 'bote', tipo: 'bote', p: new THREE.Vector3(_b0.x + (_b1.x - _b0.x) / _bl * 2.9, 0, _b0.z + (_b1.z - _b0.z) / _bl * 2.9), y: 1.6, abierto: false }; cosas.push(bote);
-  // marcas que brillan sobre lo que se puede agarrar/revisar (un solo Points)
-  const gp = new THREE.BufferGeometry(), pp = new Float32Array(cosas.length * 3), pc = new Float32Array(cosas.length * 3);
-  gp.setAttribute('position', new THREE.BufferAttribute(pp, 3)); gp.setAttribute('color', new THREE.BufferAttribute(pc, 3));
-  const brillo = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-  const marcas = new THREE.Points(gp, new THREE.PointsMaterial({ map: brillo, size: 0.55, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  marcas.frustumCulled = false; scene.add(marcas);
-  const COL = { cont: new THREE.Color(1, 0.8, 0.3), nota: new THREE.Color(0.9, 0.95, 1), secreto: new THREE.Color(0.3, 1, 0.5), bote: new THREE.Color(1, 0.3, 0.2) };
-  // papelitos de las notas (instanciados): se ven en el piso o en la mesa
-  const papel = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.28, 0.36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2ecd8 }), NOTAS.length + SECRETOS.length);
-  scene.add(papel); papel.frustumCulled = false;
-  const _o = new THREE.Object3D();
+  if (cartelGeos.length) { const gg = new THREE.BufferGeometry(); const cns = cartelGeos.map(c => c.index ? c.toNonIndexed() : c); let n = 0; for (const c of cns) n += c.attributes.position.count; const P = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0; for (const cn of cns) { P.set(cn.attributes.position.array, o * 3); U.set(cn.attributes.uv.array, o * 2); o += cn.attributes.position.count; } gg.setAttribute('position', new THREE.BufferAttribute(P, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(U, 2)); mvdG.add(new THREE.Mesh(gg, cartelMat)); }
+
+  const lugar = (donde, x, z) => {
+    if (donde.startsWith('@')) { const [a, b] = donde.slice(1).split(',').map(Number); return new THREE.Vector3(wx(a), 0, wz(b)); }
+    const L = LOCALES.find(l => l.id === donde); return aW(L.M, x, z);
+  };
+  NOTAS.forEach(([donde, x, z], q) => { const p = lugar(donde, x, z); cosas.push({ id: 'n' + q, tipo: 'nota', n: q, p, L: LOCALES.find(l => l.id === donde && Math.abs(x) < l.w / 2 && Math.abs(z) < l.p / 2), y: PISO + (donde.startsWith('@') ? 0.5 : 0.95), abierto: false }); });
+  SECRETOS.forEach(([id, donde, x, z], q) => { const p = lugar(donde, x, z); cosas.push({ id: 's' + id, tipo: 'secreto', s: id, n: q, p, L: LOCALES.find(l => l.id === donde && Math.abs(x) < l.w / 2 && Math.abs(z) < l.p / 2), y: (donde.startsWith('@') ? PISO + 0.8 : PISO) + 0.3, abierto: false }); });
+  for (const c of cosas) if ((c.tipo === 'nota' || c.tipo === 'secreto') && !c.L) { const yp = pisoBarrio(c.p.x, c.p.z, barrio.pisos, barrio.rampas, PISO, 99); c.yPiso = yp; if (yp > PISO + 1) c.y += yp - PISO; }
+  const bote = { id: 'bote', tipo: 'bote', p: new THREE.Vector3(barrio.escape.x, 0, barrio.escape.z - 3.2), y: PISO + 1.4, abierto: false }; cosas.push(bote);
+  for (const C of comerciantes) cosas.push({ id: 'm' + C.id, tipo: 'npc', npc: C, p: C.p, y: PISO + 1.9, abierto: false });
+  for (const Q of MISIONES) { const [donde, x, z] = Q.donde; const p = lugar(donde, x, z); const L = donde.startsWith('@') ? null : LOCALES.find(l => l.id === donde);
+    cosas.push({ id: Q.id, tipo: 'mision', m: Q, L, p, y: PISO + 0.2, abierto: false, visible: false }); }
+  cosas.push({ id: 'alijo1', tipo: 'cont', mueble: 'el alijo de la plaza', botin: 'alijo', p: new THREE.Vector3(wx(-12), 0, wz(10.9)), y: PISO + 0.5, abierto: false, visible: false });
+  cosas.push({ id: 'alijo2', tipo: 'cont', mueble: 'la valija del contrabandista', botin: 'alijo', p: new THREE.Vector3(wx(34.4), 0, wz(24.2)), y: PISO + 0.6, abierto: false });
+  for (const A of barrio.autosAlarma) cosas.push({ id: 'alarma' + cosas.length, tipo: 'alarma', p: A.p, y: PISO + 1, abierto: false });
+  for (const P of puertas) cosas.push({ id: 'puerta-' + P.id, tipo: 'puerta', puerta: P, p: P.p, y: P.y, abierto: false, L: P.L });
+
+  // marcas
+  const nM = 80, gM = new THREE.BufferGeometry(), pM = new Float32Array(nM * 3), cM = new Float32Array(nM * 3);
+  gM.setAttribute('position', new THREE.BufferAttribute(pM, 3)); gM.setAttribute('color', new THREE.BufferAttribute(cM, 3));
+  const marcas = new THREE.Points(gM, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, depthWrite: false, transparent: true, opacity: 0.9 })); mvdG.add(marcas);
+  const papel = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), new THREE.MeshBasicMaterial({ color: 0xf2ead8 }), 24);
+  papel.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mvdG.add(papel);
+  const _im = new THREE.Matrix4();
   function refrescar(t = 0) {
-    let k = 0, kp = 0;
+    let k = 0;
     for (const c of cosas) {
-      const vis = !c.abierto && (c.tipo !== 'secreto' || c.visible !== false);
-      pp[k * 3] = c.p.x; pp[k * 3 + 1] = vis ? c.y + 0.25 + Math.sin(t * 2 + k) * 0.05 : -999; pp[k * 3 + 2] = c.p.z;
-      const cc = COL[c.tipo]; const a = c.tipo === 'secreto' ? 0.35 : 1; pc[k * 3] = cc.r * a; pc[k * 3 + 1] = cc.g * a; pc[k * 3 + 2] = cc.b * a; k++;
-      if (c.tipo === 'nota' || c.tipo === 'secreto') { _o.position.set(c.p.x, c.abierto ? -999 : c.y - 0.28 + 0.02, c.p.z); _o.rotation.set(0, (kp * 1.7) % 6.28, 0); _o.scale.setScalar(c.tipo === 'secreto' ? 1.3 : 1); _o.updateMatrix(); papel.setMatrixAt(kp++, _o.matrix); }
+      if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue;
+      if (c.visible === false) continue;
+      if (c.tipo === 'puerta' && c.puerta.abierto) continue;
+      pM[k * 3] = c.p.x; pM[k * 3 + 1] = (c.y || PISO + 1.2) + 0.15 + Math.sin(t * 3 + k) * 0.04; pM[k * 3 + 2] = c.p.z;
+      const colr = c.tipo === 'npc' ? [0.25, 0.85, 1] : c.tipo === 'mision' ? [1, 1, 1] : c.tipo === 'bote' ? [1, 0.3, 0.15] : c.tipo === 'puerta' ? [0.9, 0.7, 0.2] : c.tipo === 'alarma' ? [1, 0.4, 0.1] : [1, 0.85, 0.3];
+      cM.set(colr, k * 3); k++; if (k >= nM) break;
     }
-    gp.attributes.position.needsUpdate = true; gp.attributes.color.needsUpdate = true; papel.instanceMatrix.needsUpdate = true;
+    for (let i = k; i < nM; i++) pM[i * 3 + 1] = -99;
+    gM.attributes.position.needsUpdate = true; gM.attributes.color.needsUpdate = true;
+    let pk = 0;
+    for (const c of cosas) if (c.tipo === 'nota' && !c.abierto && pk < 24) { _im.makeTranslation(c.p.x, c.y, c.p.z); papel.setMatrixAt(pk++, _im); }
+    for (let i = pk; i < 24; i++) { _im.makeTranslation(0, -99, 0); papel.setMatrixAt(i, _im); }
+    papel.count = 24; papel.instanceMatrix.needsUpdate = true;
   }
   refrescar();
-  // (antes había una PointLight acá: se sacó por rendimiento)
-  /* sin PointLight propia (encarece todo el sombreado): adentro alcanza la linterna del jugador y las lámparas emisivas */
-  let activo = false;
+
+  const B = barrio.bounds;
   const api = {
-    colisiones: col, cosas, locales: LOCALES, bote,
-    setActivo(a) { activo = a; marcas.visible = papel.visible = a; for (const I of interiores) if (!I.todos) I.m.visible = a; for (const c of cascaras) c.visible = true; },
+    colisiones: col, cosas, locales: LOCALES, bote, comerciantes, puertas, barrio,
+    spawn: barrio.spawn, zombis: barrio.zombis, refuerzos: barrio.refuerzos,
+    pisoEn(x, z, cy) { return pisoBarrio(x, z, barrio.pisos, barrio.rampas, PISO, cy); },
+    sueloEn(x, z, cy) {
+      const OFF = 0.014;
+      const L = api.adentroDe(x, z);
+      if (L && (cy === undefined || cy < PISO + 2.2)) return PISO + 0.03 + OFF; // baldosas del interior
+      return pisoBarrio(x, z, barrio.pisos, barrio.rampas, sueloCalle(x, z), cy) + OFF;
+    },
+    enBarrio(x, z) { return x >= B.x0 && x <= B.x1 && z >= B.z0 && z <= B.z1; },
+    zona(x, z) { return zonaEn(x, z, barrio.zonas); },
+    choca(x, z, r = 0.45) { for (const P of puertas) { if (P.abierto) continue; const dx = x - P.cx, dz = z - P.cz; if (dx * dx + dz * dz < (P.r + r) * (P.r + r)) return true; } return false; },
+    abrirPuerta(id) { const P = puertas.find(q => q.id === id); if (!P || P.abierto) return false; P.abierto = true; if (P.mesh) P.mesh.visible = false; const c = cosas.find(q => q.tipo === 'puerta' && q.puerta === P); if (c) c.abierto = true; refrescar(); return true; },
+    setActivo(a) { mvdG.visible = a; marcas.visible = papel.visible = a; },
     adentroDe(x, z) { for (const L of LOCALES) { if (L.abierta) continue; _v.set(x, 0, z).applyMatrix4(L.Mi); if (Math.abs(_v.x) < L.w / 2 && Math.abs(_v.z) < L.p / 2) return L; } return null; },
-    cercana(x, z, r = 1.7) { let mejor = null, md = r * r; for (const c of cosas) { if (c.abierto && c.tipo !== 'bote') continue; if (c.tipo === 'secreto' && c.visible === false) continue; if (c.L && !c.L.abierta && api.adentroDe(x, z) !== c.L) continue; const d = (c.p.x - x) ** 2 + (c.p.z - z) ** 2; if (d < md) { md = d; mejor = c; } } return mejor; },
+    cercana(x, z, r = 1.7, cy) { let mejor = null, md = r * r; for (const c of cosas) { if (c.yPiso !== undefined && cy !== undefined && Math.abs(cy - c.yPiso) > 1.6) continue; if (c.L && c.yPiso === undefined && cy !== undefined && cy > PISO + 2) continue; if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'puerta' && c.puerta.abierto) continue; if (c.L && !c.L.abierta && api.adentroDe(x, z) !== c.L && c.tipo !== 'puerta') continue; const d = (c.p.x - x) ** 2 + (c.p.z - z) ** 2; if (d < md) { md = d; mejor = c; } } return mejor; },
     refrescar,
-    update(t, dt, jx, jz) {
-      if (!activo) return;
-      // LOD de interiores: de lejos no se dibujan los muebles ni el damero
+    update(t, dt, jx, jz, noche) {
+      if (!mvdG.visible) return;
       for (const I of interiores) { if (I.todos) continue; const c = I.L.centro; I.m.visible = (c.x - jx) ** 2 + (c.z - jz) ** 2 < 55 * 55; }
-      for (const s of cascaras) s.visible = s.geometry.boundingSphere.center.distanceToSquared(_v.set(jx, PISO, jz)) < (s.geometry.boundingSphere.radius + 200) ** 2;
+      for (const q of manzanaM) {
+        const M = q.M, cx = (M.x0 + M.x1) / 2, cz = (M.z0 + M.z1) / 2;
+        const dx = Math.max(M.x0 - jx, 0, jx - M.x1), dz = Math.max(M.z0 - jz, 0, jz - M.z1);
+        q.m.visible = dx * dx + dz * dz < 72 * 72;
+      }
       refrescar(t);
+      const n = noche ? 1 : 0;
+      matHalo.size = (2.15 + n * 1.35) + Math.sin(t * 9) * 0.25 + Math.sin(t * 23) * 0.12;
+      matHalo.opacity = 0.62 + n * 0.32;
+      matI.emissiveIntensity = 0.75 + n * 0.45;
     }
   };
   api.setActivo(false);

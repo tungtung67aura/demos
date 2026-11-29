@@ -486,3 +486,9 @@ button.mvd{border-color:#5ab0ff}
 @media (max-width:640px){#notas-caja{flex-direction:column}#notas-lista{flex:0 0 auto;max-height:22vh}#mvd-hud canvas#mvd-mapa{width:96px!important;height:96px!important}#mvd-inv{top:calc(142px + env(safe-area-inset-top))}}
 #mvd-hud.tactil canvas#mvd-mapa{left:calc(12px + env(safe-area-inset-left));right:auto;top:calc(64px + env(safe-area-inset-top));width:92px!important;height:92px!important}
 #mvd-hud.tactil #mvd-inv{left:calc(12px + env(safe-area-inset-left));right:auto;top:calc(162px + env(safe-area-inset-top));justify-content:flex-start;max-width:150px}
+#tq-linea{font-style:italic;max-width:640px}
+#tq-ofertas button{min-width:min(460px,86vw);text-align:left}
+#tq-ofertas button:disabled{opacity:.45}
+#misiones-lista{display:flex;flex-wrap:wrap;gap:6px;max-width:760px;margin:0 0 10px;font-size:14px;align-items:center}
+#misiones-lista span{background:rgba(255,255,255,.08);border-radius:8px;padding:3px 8px}
+#misiones-lista .buscando{border:1px solid #ffd040}#misiones-lista .encontrado{border:1px solid #40e0ff}#misiones-lista .hecha{opacity:.6}

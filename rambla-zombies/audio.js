@@ -114,6 +114,8 @@ export const sonido = {
   dolor() { tono({ f: 220, f2: 90, dur: 0.25, vol: 0.5, tipo: 'triangle' }); ruido({ dur: 0.15, f: 400, vol: 0.5 }); },
   agarrar() { tono({ f: 660, dur: 0.08, vol: 0.3, tipo: 'square' }); tono({ f: 990, dur: 0.12, vol: 0.3, tipo: 'square', delay: 0.08 }); },
   oleada() { [220, 277, 330, 440].forEach((f, i) => tono({ f, dur: 0.5, vol: 0.2, tipo: 'sawtooth', delay: i * 0.12 })); },
+  noche() { [110, 92, 73].forEach((f, i) => tono({ f, dur: 0.7, vol: 0.16, tipo: 'sine', delay: i * 0.18 })); ruido({ dur: 0.5, f: 180, vol: 0.18, delay: 0.05 }); },
+  amanecer() { [330, 392, 523].forEach((f, i) => tono({ f, dur: 0.45, vol: 0.12, tipo: 'sine', delay: i * 0.14 })); },
   explosion() {
     ruido({ dur: 1.1, f: 900, f2: 60, vol: 1.4, rate: 0.5 }); tono({ f: 70, f2: 25, dur: 0.8, vol: 1, tipo: 'sine' });
     ruido({ dur: 0.3, f: 3000, f2: 500, vol: 0.6 });

@@ -216,15 +216,24 @@
 
 <div id="mvd" class="pantalla panel oculto">
   <h2>🗺 Solo en MVD</h2>
-  <p class="sub">Mundo abierto de Pocitos a Punta Carretas. Entrá a los locales, revisá todo, leé lo que dejaron los que pasaron antes.<br>Juntá la llave, la nafta y la carta y llegá al pesquero rojo del muelle del Buceo. De noche salen muchos más.</p>
+  <p class="sub">Un barrio cerrado, estilo Ciudad Vieja. Calles angostas, una plaza, locales y azoteas. Arrancás de noche, sin reloj: van pasando los días.<br>Juntá la llave, la nafta y el salvoconducto y andá al furgón del Flaco, en el portón norte. Los zombis ya están en la calle: no aparecen de la nada.</p>
   <p id="mvd-info" class="nota"></p>
   <div class="menu"><button id="b-mvd-seguir" class="pri">Continuar partida</button><button id="b-mvd-nueva" class="pri">Nueva partida</button><button id="b-mvd-notas" class="sec">📜 Notas encontradas</button><button id="b-mvd-volver" class="sec">Volver</button></div>
 </div>
 
+<div id="trueque" class="pantalla panel oculto">
+  <h2 id="tq-titulo"></h2>
+  <p id="tq-linea" class="sub"></p>
+  <p id="tq-plata" class="nota"></p>
+  <div id="tq-ofertas" class="menu"></div>
+  <div class="menu"><button id="b-tq-volver" class="pri" data-volver>Seguir caminando</button></div>
+</div>
+
 <div id="notas" class="pantalla panel oculto">
-  <h2>📜 Notas de sobrevivientes</h2>
+  <h2>📜 Notas y misiones</h2>
+  <div id="misiones-lista"></div>
   <div id="notas-caja"><div id="notas-lista"></div><div id="notas-texto"></div></div>
-  <div class="menu"><button id="b-notas-volver" class="pri">Volver</button></div>
+  <div class="menu"><button id="b-notas-volver" class="pri" data-volver>Volver</button></div>
 </div>
 
 <div id="infinito" class="pantalla panel oculto">
