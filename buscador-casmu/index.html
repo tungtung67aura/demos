@@ -58,6 +58,18 @@ main{padding:12px 0 40px}
 .sched li:before{content:"";position:absolute;left:0;top:.6em;width:5px;height:5px;border-radius:50%;background:#b8c3cd}
 .sched li.hit{font-weight:650}
 .sched li.hit:before{background:var(--red)}
+
+.nlrow{display:flex;gap:8px;margin-bottom:8px}
+.nlrow input{flex:1;min-width:0;height:44px;border:1.5px solid var(--navy);border-radius:10px;padding:0 12px;background:#fff;font-size:16px}
+.nlrow input:focus{outline:2px solid #9cc0e4;outline-offset:0}
+.nlgo{height:44px;border:0;border-radius:10px;background:var(--navy);color:#fff;font-weight:650;padding:0 16px}
+.ent{margin:-2px 0 8px;font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ent[hidden]{display:none}
+.ent .lbl{color:var(--muted);font-weight:600}
+.chip{border:1px solid #bcd0e3;background:#e9f1f9;color:var(--navy);border-radius:14px;padding:3px 10px;font-weight:600;font-size:13px}
+.chip:after{content:" \00d7";color:#6a86a3}
+.entnote{flex-basis:100%;color:#8a6d1f;font-size:12.5px}
+.entnone{color:var(--red);font-weight:600}
 .sched small{color:var(--muted);font-weight:400}
 .none{margin-top:8px;font-size:13.5px;color:#8a6d1f;background:#fbf6e6;border-radius:8px;padding:5px 8px;display:inline-block}
 .raw{margin-top:6px;font-size:13px;color:var(--muted);white-space:pre-line}
@@ -81,6 +93,11 @@ footer p{margin:8px 0}
 </div></header>
 
 <div class="bar"><div class="wrap">
+  <div class="nlrow">
+    <input id="nl" type="text" enterkeyhint="search" placeholder="Escribí como hablás: pediatra martes a la tarde" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Búsqueda rápida en lenguaje natural">
+    <button class="nlgo" id="nlgo" type="button">Buscar</button>
+  </div>
+  <div class="ent" id="ent" hidden></div>
   <div class="search">
     <div class="inp">
       <input id="q" type="search" placeholder="Nombre o especialidad…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar por nombre o especialidad">
@@ -123,6 +140,7 @@ footer p{margin:8px 0}
 
 <footer><div class="wrap">
   <p>Uso personal para agilizar agendas. No es una página oficial de CASMU. Los datos se copiaron de las páginas públicas de casmu.com.uy (Nuestros profesionales y la página de cada centro y especialidad) el 4/12/2026. Los horarios cambian: confirmá siempre en Rayen o al 144.</p>
+  <p>La búsqueda rápida entiende frases como “pediatra martes a la tarde” y completa los filtros de abajo; podés quitar cada parte tocando su etiqueta. Funciona sin internet.</p>
   <p>“Algunas semanas” = atiende solo ciertas semanas del mes (por ej. 1er y 3er lunes); mirá el texto original.</p>
 </div></footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -176,7 +194,7 @@ function slotHit(s,f){
 }
 // UI setup
 var $=function(id){return document.getElementById(id)};
-var q=$('q'),qx=$('qx'),esp=$('esp'),cen=$('cen'),t1=$('t1'),t2=$('t2'),days=$('days'),list=$('list'),more=$('more'),count=$('count'),clr=$('clr'),nf=$('nf'),tg=$('tg'),flt=$('filters');
+var nl=$('nl'),nlgo=$('nlgo'),ent=$('ent'),q=$('q'),qx=$('qx'),esp=$('esp'),cen=$('cen'),t1=$('t1'),t2=$('t2'),days=$('days'),list=$('list'),more=$('more'),count=$('count'),clr=$('clr'),nf=$('nf'),tg=$('tg'),flt=$('filters');
 var EF=E.map(fold);function espMatch(ie,sel){return ie===sel||EF[ie].indexOf(EF[sel]+' ')===0;}
 var espCount={};E.forEach(function(_,s){espCount[s]=0});items.forEach(function(it){E.forEach(function(_,s){if(espMatch(it.e,s))espCount[s]++})});
 E.forEach(function(e,i){var o=document.createElement('option');o.value=i;o.textContent=e+' ('+espCount[i]+')';esp.appendChild(o);});
@@ -188,7 +206,15 @@ for(var m=6*60;m<=22*60;m+=30){[t1,t2].forEach(function(sel){var o=document.crea
 DL.forEach(function(l,i){var b=document.createElement('button');b.type='button';b.className='day';b.textContent=DN[i];b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',DT[i]);b.dataset.d=i;days.appendChild(b);});
 var state={q:'',e:'',c:'',days:[],t1:'',t2:''};
 try{var sv=JSON.parse(localStorage.getItem('bcasmu.f')||'null');if(sv&&typeof sv==='object')state=Object.assign(state,sv);}catch(e){}
+function timeOpt(sel,v){
+  if(v===''||v===null||v===undefined)return;var m=+v;if(isNaN(m))return;
+  for(var k=1;k<sel.options.length;k++){if(+sel.options[k].value===m)return}
+  var o=document.createElement('option');o.value=m;o.textContent=hm(m);
+  for(k=1;k<sel.options.length;k++){if(+sel.options[k].value>m){sel.insertBefore(o,sel.options[k]);return}}
+  sel.appendChild(o);
+}
 function applyStateToUI(){
+  timeOpt(t1,state.t1);timeOpt(t2,state.t2);
   q.value=state.q||'';esp.value=state.e;cen.value=state.c;t1.value=state.t1;t2.value=state.t2;
   if(esp.value!==String(state.e))esp.value='';if(cen.value!==String(state.c))cen.value='';
   Array.prototype.forEach.call(days.children,function(b){b.setAttribute('aria-pressed',state.days.indexOf(+b.dataset.d)>=0?'true':'false')});
@@ -248,11 +274,11 @@ function render(){
   if(!more.hidden)more.textContent='Ver más ('+(res.length-shown)+' restantes)';
 }
 var tmr;
-q.addEventListener('input',function(){clearTimeout(tmr);tmr=setTimeout(function(){readUI();filter()},120)});
-qx.addEventListener('click',function(){q.value='';readUI();filter();q.focus()});
-[esp,cen,t1,t2].forEach(function(s){s.addEventListener('change',function(){readUI();filter()})});
-days.addEventListener('click',function(ev){var b=ev.target.closest('.day');if(!b)return;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');readUI();filter()});
-clr.addEventListener('click',function(){state={q:'',e:'',c:'',days:[],t1:'',t2:''};applyStateToUI();filter()});
+q.addEventListener('input',function(){ent.hidden=true;clearTimeout(tmr);tmr=setTimeout(function(){readUI();filter()},120)});
+qx.addEventListener('click',function(){ent.hidden=true;q.value='';readUI();filter();q.focus()});
+[esp,cen,t1,t2].forEach(function(s){s.addEventListener('change',function(){ent.hidden=true;readUI();filter()})});
+days.addEventListener('click',function(ev){var b=ev.target.closest('.day');if(!b)return;ent.hidden=true;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');readUI();filter()});
+clr.addEventListener('click',function(){nl.value='';ent.hidden=true;state={q:'',e:'',c:'',days:[],t1:'',t2:''};applyStateToUI();filter()});
 more.addEventListener('click',render);
 if('IntersectionObserver' in window){new IntersectionObserver(function(en){if(en[0].isIntersecting&&!more.hidden)render()},{rootMargin:'600px'}).observe(more);}
 tg.addEventListener('click',function(){var o=flt.hidden;flt.hidden=!o;tg.setAttribute('aria-expanded',String(o))});
@@ -266,8 +292,297 @@ list.addEventListener('click',function(ev){
 });
 function fallback(t){var a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}document.body.removeChild(a)}
 if(window.matchMedia('(max-width:759px)').matches&&!(state.e||state.c||state.days.length||state.t1||state.t2)){flt.hidden=true;tg.setAttribute('aria-expanded','false')}
+/* ===== búsqueda vulgar (lenguaje natural, todo en el navegador) ===== */
+var NL=(function(){
+  var STOP={};
+  ('quiero necesito necesitaba busco buscar buscando un una unos unas con sin el la los las lo de del en por para que atienda atienden atiende turno turnos hora horas consulta consultas cita citas agenda agendar anotar dia dias hs hrs h o u y e tipo tal medico medica medicos doctor doctora dr dra dres lic algun alguna alguno alguien hay haya donde cual cuando me mi te se si no es son tenga tengan tiene tienen disponible disponibles libre libres puedo quisiera queria gustaria ver mostrame dame decime todos todas todo toda ahi casmu centro centros sede local consultorio cm policlinica favor porfa al a ahora semana ya').split(' ').forEach(function(w){STOP[w]=1});
+  function lev(a,b){var m=a.length,n=b.length,i,j,p=[],c;if(Math.abs(m-n)>2)return 9;for(j=0;j<=n;j++)p[j]=j;for(i=1;i<=m;i++){c=[i];for(j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a.charAt(i-1)===b.charAt(j-1)?0:1));p=c}return p[n]}
+  function rx(s,fl){return new RegExp(s,fl||'')}
+  function esc2(s){return s.replace(/[.*+?^$|(){}\[\]\\]/g,'\\$&')}
+  var nameTok={};
+  items.forEach(function(it){fold(it.n).split(/[^a-z0-9]+/).forEach(function(t){if(t.length>=3)nameTok[t]=1})});
+  // ---------- especialidades ----------
+  var specIdx={};E.forEach(function(e,i){specIdx[fold(e)]=i});
+  var SPEC={},SPEC_CNT={};
+  function cnt(t){return t.i!==undefined?espCount[t.i]:5}
+  function addA(a,t,force){a=fold(a).replace(/[^a-z0-9]+/g,' ').trim();if(!a)return;if(SPEC[a]&&!force)return;SPEC[a]=t}
+  var EXPL=[
+   ['Medicina General','medicina general|medico general|med general|med gral|medicina gral|medico gral|generalista|medico generalista|doctor general|dr general'],
+   ['Medicina Familiar','medicina familiar|med familiar|medico de familia|medico familiar|medicina de familia|familiar'],
+   ['Ginecología','gine|gineco|ginecologo|ginecologa|ginecologia|ginecologos'],
+   ['Ginecología y Obstetricia','obstetra|obstetricia|partera|obstetricista'],
+   ['Pediatría','pediatra|pediatria|pediatras|pedriatra'],
+   ['Traumatología','trauma|traumato|traumatologo|traumatologa|traumatologia'],
+   ['Dermatología','dermato|derma|dermatologo|dermatologa|dermatologia'],
+   ['Oftalmología','oftalmo|oculista|oftalmologo|oftalmologa|oftalmologia|ojos'],
+   ['Cardiología','cardio|cardiologo|cardiologa|cardiologia'],
+   ['Siquiatría','psiquiatra|psiquiatria|siquiatra|siquiatria|psiquiatras|psiq'],
+   ['Sicología','psicologo|psicologa|psicologia|sicologo|sicologa|sicologia|psico'],
+   ['Odontología','odontologo|odontologa|odontologia|dentista|dental|odonto|muelas'],
+   ['Endocrinología','endocrino|endocrinologo|endocrinologa|endocrinologia'],
+   ['Neurología','neuro|neurologo|neurologa|neurologia'],
+   ['Neurocirugía','neurocirujano|neurocirujana|neurocirugia'],
+   ['Urología','uro|urologo|urologa|urologia'],
+   ['Gastroenterología','gastro|gastroenterologo|gastroenterologa|gastroenterologia'],
+   ['Geriatría','geriatra|geriatria'],
+   ['Otorrinolaringología','otorrino|otorrinolaringologo|otorrinolaringologa|otorrinolaringologia|orl|garganta'],
+   ['Oncología','onco|oncologo|oncologa|oncologia'],
+   ['Fisiatría','fisiatra|fisiatria|fisio'],
+   ['Reumatología','reuma|reumato|reumatologo|reumatologa|reumatologia'],
+   ['Diabetología','diabetologo|diabetologa|diabetologia|diabetes'],
+   ['Nefrología','nefro|nefrologo|nefrologa|nefrologia|rinon'],
+   ['Neumología','neumo|neumologo|neumologa|neumologia|pulmon|pulmonar'],
+   ['Medicina Interna','internista|medicina interna|medico internista'],
+   ['Hematología','hemato|hematologo|hematologa|hematologia'],
+   ['Cirugía General','cirugia general|cirujano general|cirujana general'],
+   ['Cirugía','cirujano|cirujana|cirugia'],
+   ['Infectología','infecto|infectologo|infectologa|infectologia'],
+   ['Alergista','alergista|alergologo|alergologa|alergia|alergologia'],
+   ['Acupuntura','acupuntura|acupunturista'],
+   ['Proctología','proctologo|proctologa|proctologia'],
+   ['Deportología','deportologo|deportologia|medicina deportiva'],
+   ['Fonoaudiología','fono|fonoaudiologo|fonoaudiologa|fonoaudiologia'],
+   ['Cuidados Paliativos Adultos','paliativos|cuidados paliativos'],
+   ['Medicina Cannabica','cannabis|canabis|cannabica|medicina cannabica|medicina canabica'],
+   ['Terapia del Dolor','terapia del dolor|dolor'],
+   ['Siquiatría pediátrica','psiquiatra infantil|psiquiatra pediatrico|siquiatra infantil|siquiatra pediatrico|psiquiatria infantil|siquiatria infantil|psiquiatra de ninos'],
+   ['Neuropediatría','neuropediatra|neuropediatria'],
+   ['Medicina sexual','sexologo|sexologa|sexologia'],
+   ['Lactancia','lactancia'],['Obesidad','obesidad']
+  ];
+  EXPL.forEach(function(x){var i=specIdx[fold(x[0])];if(i===undefined)return;x[1].split('|').forEach(function(a){addA(a,{i:i},true)})});
+  addA('nutricionista',{w:'nutri',label:'Nutrición'},true);addA('nutricionistas',{w:'nutri',label:'Nutrición'},true);addA('nutricion',{w:'nutri',label:'Nutrición'},true);addA('nutri',{w:'nutri',label:'Nutrición'},true);addA('dietista',{w:'nutri',label:'Nutrición'},true);
+  addA('anestesista',{w:'anestes',label:'Anestesia'},true);addA('anestesiologo',{w:'anestes',label:'Anestesia'},true);addA('anestesia',{w:'anestes',label:'Anestesia'},true);
+  // automáticos a partir de la lista real
+  var FW={};
+  E.forEach(function(e,i){
+    var b=fold(e).replace(/\s*\(.*$/,'').replace(/\s[–-]\s.*$/,'').replace(/[^a-z0-9]+/g,' ').trim();
+    if(!b)return;
+    addA(b,{i:i},false);
+    var w=b.split(' ')[0];if(w.length>=5&&(!FW[w]||espCount[i]>espCount[FW[w]]))FW[w]=i;
+  });
+  Object.keys(FW).forEach(function(w){addA(w,{i:FW[w]},false)});
+  var SKEYS=Object.keys(SPEC).filter(function(k){return k.indexOf(' ')<0&&k.length>=5});
+  function specLookup(t){
+    if(SPEC[t])return SPEC[t];
+    if(t.length<4||STOP[t]||nameTok[t])return null;
+    var best=null,bc=-1,k,i;
+    for(i=0;i<SKEYS.length;i++){k=SKEYS[i];if(k.indexOf(t)===0){var c=cnt(SPEC[k]);if(c>bc){bc=c;best=SPEC[k]}}}
+    if(best)return best;
+    if(t.length>=6){var md=99;for(i=0;i<SKEYS.length;i++){k=SKEYS[i];var dd=lev(t,k),lim=t.length>=10?2:1;if(dd<=lim){var c2=cnt(SPEC[k]);if(dd<md||(dd===md&&c2>bc)){md=dd;bc=c2;best=SPEC[k]}}}}
+    return best;
+  }
+  // ---------- centros ----------
+  var GEN={};'centro consultorio oftalmologico ciudad parque paso las los del la de san piedras propios arena norte sur alta central'.split(' ').forEach(function(w){GEN[w]=1});
+  var CEN=[],wordMap={};
+  function nrm(s){return fold(s).replace(/[^a-z0-9]+/g,' ').trim()}
+  C.forEach(function(c,i){
+    var n=nrm(c.n);
+    CEN.push({p:n,i:i,single:false});
+    if(/^c /.test(n))CEN.push({p:n.replace(/^c /,'centro '),i:i,single:false});
+    n.split(' ').forEach(function(w){if(w.length>=4&&!GEN[w]){(wordMap[w]=wordMap[w]||[]).push(i)}});
+  });
+  var profPerC={};items.forEach(function(it){profPerC[it.c]=(profPerC[it.c]||0)+1});
+  Object.keys(wordMap).forEach(function(w){
+    var l=wordMap[w],pick=l[0];
+    if(l.length>1){var ex=l.filter(function(i){return nrm(C[i].n)===w});pick=ex.length?ex[0]:l.slice().sort(function(a,b){return profPerC[b]-profPerC[a]})[0]}
+    CEN.push({p:w,i:pick,single:true,w:w});
+  });
+  function cidx(n){for(var i=0;i<C.length;i++)if(C[i].n===n)return i;return -1}
+  [['Policlínico Central','policlinico|policlinico central|8 de octubre|ocho de octubre|policlinico 8 de octubre|policlinico central 8 de octubre|8 octubre'],
+   ['La Blanqueada','la blanqueada|blanqueada|garcia otero|complejo garcia otero'],
+   ['Bulevar II','bulevar 2|bulevar ii|bulevar dos'],
+   ['Parque Batlle','parque batlle|p batlle'],
+   ['Paso de la Arena','paso de la arena|paso arena'],
+   ['Piedras Blancas','piedras blancas'],['Las Piedras','las piedras'],
+   ['Videoconsulta','videoconsulta|video consulta|virtual|online|por video|teleconsulta|telemedicina|remoto|a distancia'],
+   ['Sur y Palermo','sur y palermo'],['Ciudad de Canelones','ciudad de canelones']
+  ].forEach(function(x){var i=cidx(x[0]);if(i<0)return;x[1].split('|').forEach(function(a){CEN.push({p:a,i:i,single:a.indexOf(' ')<0,w:a,man:true})})});
+  CEN.sort(function(a,b){return b.p.length-a.p.length});
+  var CEN_RX=CEN.map(function(c){
+    var guard=c.single&&nameTok[c.p]&&!c.man;
+    var re=guard
+      ? rx('(^|[^a-z0-9])(?:en|de|del|centro|cm|sede|policlinico|local|consultorio)\\s+(?:medico\\s+)?'+esc2(c.p)+'(?![a-z0-9])')
+      : rx('(^|[^a-z0-9])'+esc2(c.p)+'(?![a-z0-9])');
+    return {re:re,i:c.i,w:c.single?c.p:null};
+  });
+  var BARRIOS=['punta carretas','tres cruces','ciudad vieja','villa espanola','parque rodo','pocitos','buceo','prado','aguada','union','la comercial','cordon soho','carrasco norte'];
+  var BARR_RX=BARRIOS.map(function(b){return {b:b,re:rx('(^|[^a-z0-9])'+esc2(b)+'(?![a-z0-9])')}});
+  // ---------- tiempo ----------
+  var ATOM='(\\d{1,2})(?:\\s?[:.h]\\s?(\\d{2}))?(?:\\s?(am|pm))?(?:\\s?(?:hs|hrs|horas|h)(?![a-z]))?(?:\\s+(y\\s+media|y\\s+cuarto|menos\\s+cuarto))?(?![0-9])';
+  var PRE='(^|[^a-z0-9:.])';
+  var RR_ENTRE=rx(PRE+'entre\\s+(?:(?:las|la)\\s+)?'+ATOM+'(?:\\s*[-–]\\s*|\\s+(?:y|a|al|hasta)\\s+)(?:(?:las|la)\\s+)?'+ATOM);
+  var RR_GEN=rx(PRE+'(?:(?:de|desde|del)\\s+)?(?:(?:las|la)\\s+)?'+ATOM+'(?:\\s*[-–]\\s*|\\s+(?:a|al|hasta)\\s+)(?:(?:las|la)\\s+)?'+ATOM);
+  var RE_AFTER=rx(PRE+'(?:despues|luego|a partir|desde|pasadas?|pasando)\\s+(?:de\\s+)?(?:(?:las|la)\\s+)?'+ATOM);
+  var RE_BEFORE=rx(PRE+'(?:antes|hasta|como tarde)\\s+(?:de\\s+)?(?:(?:las|la)\\s+)?'+ATOM);
+  var RE_AT=rx(PRE+'(?:a\\s+(?:las|la)\\s+|tipo\\s+(?:(?:las|la)\\s+)?|a eso de\\s+(?:las|la)\\s+|sobre\\s+(?:las|la)\\s+)'+ATOM);
+  var RE_STRICT=rx(PRE+'(\\d{1,2})(?:\\s?[:.h]\\s?(\\d{2})|\\s?(am|pm)|\\s?(?:hs|hrs|horas|h)(?![a-z]))(?![a-z0-9])');
+  var NUMW={una:1,un:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12};
+  function atomVal(h,mm,ap,fr,forced){
+    h=+h;mm=mm?+mm:0;if(h>24||mm>59)return null;
+    var def=false,ex=false;
+    if(ap==='pm'){if(h<12)h+=12;ex=true}
+    else if(ap==='am'){if(h===12)h=0;ex=true}
+    else if(h>=13||h===0||h===24){ex=true}
+    else if(forced==='pm'){if(h<12)h+=12;ex=true}
+    else if(forced==='am'){ex=true}
+    else if(h>=1&&h<=7){h+=12;def=true}
+    var m=h*60+mm;
+    if(fr){if(fr.indexOf('media')>=0)m+=30;else if(fr.indexOf('menos')===0)m-=15;else m+=15}
+    return {m:m,def:def,ex:ex};
+  }
+  function fixRange(a,b){
+    var t1=a.m,t2=b.m;
+    if(t2<=t1){
+      if(t2<720&&!b.ex&&t2+720<=1320)t2+=720;
+      else if(a.def&&t1-720>=0)t1-=720;
+    }
+    if(t2<=t1)return null;
+    return [t1,t2];
+  }
+  var DAYW='lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|lun|mar|mie|mier|mierc|jue|juev|vie|vier|sab|dom';
+  var DAYIDX={lun:0,mar:1,mie:2,jue:3,vie:4,sab:5,dom:6};
+  function dayOf(w){w=w.replace(/\.$/,'');var k=w.slice(0,3);if(w==='mierc'||w==='mier')k='mie';return DAYIDX[k]}
+  var DAYNAMES=['lunes','martes','miercoles','jueves','viernes','sabado','domingo'];
+  var RX_DAYRANGE=rx(PRE+'(?:de|desde|del)?\\s*('+DAYW+')\\.?\\s+(?:a|al|hasta)\\s+(?:el\\s+)?('+DAYW+')(?![a-z])');
+  var RX_DAY=rx(PRE+'('+DAYW+')\\.?(?![a-z])','g');
+  var DP_RX=rx('(^|[^a-z0-9])((?:de|por|en|a|durante|para)\\s+(?:la\\s+)?|la\\s+)?(manana|tarde|noche|tardecita|tardecito|temprano|mediodia|medio dia)(?![a-z0-9])','g');
+  var DP_RANGE={manana:[420,720],tarde:[720,1140],noche:[1140,1380],tardecita:[960,1140],tardecito:[960,1140],temprano:[360,600],mediodia:[660,840],'medio dia':[660,840]};
+  function parse(text,now){
+    var notes=[],r={e:null,w:null,c:null,days:[],t1:null,t2:null,q:'',notes:notes};
+    var s=' '+fold(String(text)).replace(/[¿?¡!"“”()\[\];]/g,' ').replace(/(\d),(\d{2})(?![0-9])/g,'$1:$2').replace(/,/g,' ').replace(/\bp\.\s?m\.?/g,'pm').replace(/\ba\.\s?m\.?/g,'am').replace(/\s+/g,' ')+' ';
+    s=s.replace(/(^|[^a-z0-9])(?:la|las)\s+(una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?![a-z])/g,function(m,p,w){return p+'las '+NUMW[w]});
+    s=s.replace(/(^|[^a-z0-9])(de|desde|entre|y|a|hasta|al)\s+(dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)(?![a-z])/g,function(m,p,pr,w){return p+pr+' '+NUMW[w]});
+    // centro
+    var cNote=false;
+    CEN_RX.forEach(function(c){
+      if(!c.re.test(s))return;
+      s=s.replace(new RegExp(c.re.source,'g'),'$1 ');
+      if(r.c===null){r.c=c.i;r._cw=c.w}
+      else if(r.c!==c.i&&!cNote){cNote=true;notes.push('Solo un centro a la vez: usé '+C[r.c].n)}
+    });
+    if(r.c!==null&&r._cw){
+      var others=[];C.forEach(function(c,i){if(i!==r.c&&(' '+nrm(c.a||'')+' ').indexOf(' '+r._cw+' ')>=0)others.push(c.n)});
+      if(others.length)notes.push('«'+r._cw+'» también aparece en la dirección de: '+others.join(', '));
+    }
+    delete r._cw;
+    BARR_RX.forEach(function(b){if(b.re.test(s)){s=s.replace(new RegExp(b.re.source,'g'),'$1 ');notes.push('No hay un centro CASMU con el nombre «'+b.b+'»: elegí uno desde Centro médico')}});
+    // franjas del día
+    var parts=[];
+    s=s.replace(DP_RX,function(m,lead,prep,w){
+      if(w==='manana'&&!prep)return m;
+      parts.push(w==='medio dia'?'mediodia':w);return lead+' ';
+    });
+    var forced=null;
+    var hasAm=parts.indexOf('manana')>=0||parts.indexOf('temprano')>=0,hasPm=parts.indexOf('tarde')>=0||parts.indexOf('noche')>=0||parts.indexOf('tardecita')>=0||parts.indexOf('tardecito')>=0;
+    if(hasPm&&!hasAm)forced='pm';else if(hasAm&&!hasPm)forced='am';
+    var numeric=false;
+    function setRange(a,b,sw){if(!a||!b)return;var rr=fixRange(a,b);if(rr&&r.t1===null&&r.t2===null){r.t1=rr[0];r.t2=rr[1];numeric=true}}
+    function rangeFn(m,p,h1,m1,a1,f1,h2,m2,a2,f2){
+      if(!a1&&a2&&+h1<=12&&+h2<=12)a1=a2;
+      var A=atomVal(h1,m1,a1,f1,forced),B=atomVal(h2,m2,a2,f2,forced);
+      if(!A||!B)return m;
+      var before=r.t1;setRange(A,B);
+      return r.t1!==before||numeric?p+' ':m;
+    }
+    s=s.replace(RR_ENTRE,rangeFn);
+    if(r.t1===null)s=s.replace(RR_GEN,rangeFn);
+    s=s.replace(RE_AFTER,function(m,p,h,mm,ap,fr){var A=atomVal(h,mm,ap,fr,forced);if(!A)return m;if(r.t1===null)r.t1=A.m;numeric=true;return p+' '});
+    s=s.replace(RE_BEFORE,function(m,p,h,mm,ap,fr){var A=atomVal(h,mm,ap,fr,forced);if(!A)return m;if(r.t2===null)r.t2=A.m;numeric=true;return p+' '});
+    s=s.replace(RE_AT,function(m,p,h,mm,ap,fr){var A=atomVal(h,mm,ap,fr,forced);if(!A)return m;if(r.t1===null&&r.t2===null){r.t1=A.m;r.t2=A.m+30}numeric=true;return p+' '});
+    s=s.replace(RE_STRICT,function(m,p,h,mm,ap){var A=atomVal(h,mm,ap,null,forced);if(!A)return m;if(r.t1===null&&r.t2===null){r.t1=A.m;r.t2=A.m+30}numeric=true;return p+' '});
+    if(r.t1!==null&&r.t2!==null&&r.t2<=r.t1)r.t2=null;
+    if(!numeric&&parts.length){
+      var lo=1e9,hi=0;parts.forEach(function(w){var q=DP_RANGE[w];if(q){lo=Math.min(lo,q[0]);hi=Math.max(hi,q[1])}});
+      if(hi){r.t1=lo;r.t2=hi}
+    }
+    // días
+    var days={};
+    s=' '+s.split(' ').map(function(w){
+      if(w.length>=6&&!nameTok[w]&&!DAYIDX[w.slice(0,3)]){for(var k=0;k<DAYNAMES.length;k++){if(DAYNAMES[k].length>=6&&lev(w,DAYNAMES[k])<=1)return DAYNAMES[k]}}
+      return w}).join(' ')+' ';
+    s=s.replace(/(^|[^a-z0-9])pasado manana(?![a-z])/g,function(m,p){days[(dow(now)+2)%7]=1;return p+' '});
+    s=s.replace(/(^|[^a-z0-9])(?:entre semana|durante la semana|dias de semana|dia de semana|dias habiles|dias laborables)(?![a-z])/g,function(m,p){for(var i=0;i<5;i++)days[i]=1;return p+' '});
+    s=s.replace(/(^|[^a-z0-9])(?:fin de semana|fines de semana|findes?)(?![a-z])/g,function(m,p){days[5]=1;days[6]=1;return p+' '});
+    s=s.replace(/(^|[^a-z0-9])(?:todos los dias|cualquier dia|toda la semana|todos los)(?![a-z])/g,function(m,p){return p+' '});
+    s=s.replace(RX_DAYRANGE,function(m,p,a,b){var x=dayOf(a),y=dayOf(b);if(x===undefined||y===undefined)return m;var i=x;for(var n=0;n<7;n++){days[i]=1;if(i===y)break;i=(i+1)%7}return p+' '});
+    s=s.replace(RX_DAY,function(m,p,w){var x=dayOf(w);if(x===undefined)return m;days[x]=1;return p+' '});
+    s=s.replace(/(^|[^a-z0-9])hoy(?![a-z])/g,function(m,p){days[dow(now)]=1;return p+' '});
+    s=s.replace(/(^|[^a-z0-9])manana(?![a-z])/g,function(m,p){days[(dow(now)+1)%7]=1;return p+' '});
+    r.days=Object.keys(days).map(Number).sort(function(a,b){return a-b});
+    // especialidad
+    var toks=s.split(/[^a-z0-9]+/).filter(Boolean),used=[],sNote=false;
+    function take(t){
+      if(r.e===null&&r.w===null){if(t.i!==undefined)r.e=t.i;else r.w=t}
+      else{
+        var same=(t.i!==undefined&&t.i===r.e)||(t.w&&r.w&&t.w===r.w.w);
+        if(!same&&!sNote){sNote=true;notes.push('Solo una especialidad a la vez: usé '+(r.e!==null?E[r.e]:r.w.label))}
+      }
+    }
+    for(var i=0;i<toks.length;i++){
+      if(used[i])continue;
+      var hit=null,len=0;
+      for(var L=4;L>=1&&!hit;L--){if(i+L>toks.length)continue;var ph=toks.slice(i,i+L).join(' ');if(SPEC[ph]){hit=SPEC[ph];len=L}}
+      if(!hit&&!STOP[toks[i]]){var lk=specLookup(toks[i]);if(lk){hit=lk;len=1}}
+      if(hit){take(hit);for(var k=0;k<len;k++)used[i+k]=1}
+    }
+    var left=[],ign=[];
+    toks.forEach(function(t,i){if(used[i]||STOP[t])return;if(/^[0-9]+$/.test(t)){ign.push(t);return}left.push(t)});
+    if(ign.length)notes.push('No entendí estos números: '+ign.join(', '));
+    r.q=left.join(' ');
+    return r;
+  }
+  function dow(now){var d=(now||new Date()).getDay();return (d+6)%7}
+  return {parse:parse};
+})();
+
+function fmtDays(ds){
+  var parts=[],i=0;ds=ds.slice().sort(function(a,b){return a-b});
+  while(i<ds.length){var j=i;while(j+1<ds.length&&ds[j+1]===ds[j]+1)j++;
+    if(j-i>=2)parts.push(DN[ds[i]]+' a '+DN[ds[j]]);else for(var k=i;k<=j;k++)parts.push(DN[ds[k]]);
+    i=j+1}
+  return parts.join(', ');
+}
+function fmtTime(a,b){if(a!==null&&b!==null)return hm(a)+'\u2013'+hm(b);if(a!==null)return 'desde '+hm(a);return 'hasta '+hm(b)}
+var lastNL=null;
+function showEnt(r){
+  var parts=[];
+  if(r.e!==null)parts.push({k:'e',t:E[r.e]});else if(r.w)parts.push({k:'e',t:r.w.label});
+  if(r.c!==null)parts.push({k:'c',t:C[r.c].n});
+  if(r.days.length)parts.push({k:'d',t:fmtDays(r.days)});
+  if(r.t1!==null||r.t2!==null)parts.push({k:'t',t:fmtTime(r.t1,r.t2)});
+  if(r.q)parts.push({k:'n',t:'Nombre: '+r.q});
+  ent.innerHTML='';
+  var lbl=document.createElement('span');lbl.className='lbl';
+  if(!parts.length){lbl.className='entnone';lbl.textContent='No entendí nada para filtrar';ent.appendChild(lbl);ent.dataset.text='No entendí nada para filtrar'}
+  else{
+    lbl.textContent='Entendí:';ent.appendChild(lbl);
+    parts.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='chip';b.dataset.k=p.k;b.title='Quitar';b.textContent=p.t;ent.appendChild(b)});
+    ent.dataset.text='Entendí: '+parts.map(function(p){return p.t}).join(' \u00b7 ');
+  }
+  r.notes.forEach(function(n){var d=document.createElement('span');d.className='entnote';d.textContent=n;ent.appendChild(d)});
+  ent.hidden=false;
+}
+function applyNL(r){
+  state={q:((r.w?r.w.w+' ':'')+r.q).trim(),e:r.e===null?'':String(r.e),c:r.c===null?'':String(r.c),days:r.days.slice(),t1:r.t1===null?'':String(r.t1),t2:r.t2===null?'':String(r.t2)};
+  flt.hidden=false;tg.setAttribute('aria-expanded','true');
+  applyStateToUI();filter();showEnt(r);
+}
+function runNL(){
+  if(!nl.value.trim()){ent.hidden=true;return}
+  lastNL=NL.parse(nl.value,new Date());applyNL(lastNL);
+}
+var ntm;
+nl.addEventListener('input',function(){clearTimeout(ntm);ntm=setTimeout(runNL,800)});
+nl.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();clearTimeout(ntm);runNL();nl.blur()}});
+nlgo.addEventListener('click',function(){clearTimeout(ntm);runNL()});
+ent.addEventListener('click',function(ev){
+  var b=ev.target.closest('.chip');if(!b||!lastNL)return;var k=b.dataset.k;
+  if(k==='e'){lastNL.e=null;lastNL.w=null}else if(k==='c')lastNL.c=null;else if(k==='d')lastNL.days=[];else if(k==='t'){lastNL.t1=null;lastNL.t2=null}else if(k==='n')lastNL.q='';
+  applyNL(lastNL);
+});
 applyStateToUI();filter();
-window.__bc={items:items,res:function(){return res},C:C,E:E};
+window.__bc={nl:function(s,now){var r=NL.parse(s,now);return {e:r.e===null?null:E[r.e],w:r.w?r.w.label:null,c:r.c===null?null:C[r.c].n,days:r.days,t1:r.t1,t2:r.t2,q:r.q,notes:r.notes}},items:items,res:function(){return res},C:C,E:E};
 })();
 </script>
 </body>
