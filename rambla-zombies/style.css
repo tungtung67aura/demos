@@ -612,3 +612,17 @@ body.con-arsenal #hud,body.con-arsenal #girar,body.con-arsenal #tactil,body.con-
 body.con-dialogo #hud,body.con-dialogo #mensaje,body.con-dialogo #tactil,body.con-dialogo #hist-usar,body.con-dialogo #mira{visibility:hidden}
 body.tactil #dialogo button.dlg-op kbd{display:none}
 @media (max-height:500px){#dlg-linea{font-size:15px;min-height:0;margin-bottom:8px}#dialogo button.dlg-op{padding:6px 12px;font-size:14px}#dlg-nom{font-size:21px}}
+
+/* v13: agacharse (sigilo) y medidor de ruido */
+#b-agachar{right:calc(254px * var(--bt) + 22px + env(safe-area-inset-right));bottom:calc(100px + env(safe-area-inset-bottom));width:calc(50px * var(--bt));height:calc(50px * var(--bt));color:#cfe0ff}
+#b-agachar svg{width:58%;height:58%}
+#b-agachar.on{background:rgba(40,70,140,.75);border-color:#9fc0ff;box-shadow:0 0 12px rgba(120,170,255,.6)}
+body.apaisado #b-agachar{bottom:calc(26px + env(safe-area-inset-bottom));right:calc(244px * var(--bt) + 24px + env(safe-area-inset-right))}
+#mvd-inv .ruido{letter-spacing:-1px}
+#mvd-inv .ruido.r1{background:rgba(70,90,30,.75)}
+#mvd-inv .ruido.r2{background:rgba(140,100,20,.8)}
+#mvd-inv .ruido.r3{background:rgba(170,30,20,.85)}
+/* v13: en el celular apaisado los paneles largos (refugio, trueque) van en dos columnas para que entre todo sin scrollear */
+body.apaisado #tq-ofertas{display:grid;grid-template-columns:repeat(2,minmax(0,400px));gap:6px;margin-top:6px}
+body.apaisado #tq-ofertas button{min-width:0;font-size:15px;padding:8px 12px;line-height:1.2}
+body.apaisado #tq-linea{font-size:13px;margin:2px 0}

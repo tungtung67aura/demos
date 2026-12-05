@@ -3,6 +3,7 @@
 // Una malla de calle + una por manzana (culling) + una por interior (se apaga de lejos).
 import * as THREE from 'https://esm.sh/three@0.160.0';
 import { amueblar, crearCalle, COMERCIANTES, MISIONES } from './mvd2.js';
+import { crearRefugio, PUESTOS } from './refugio.js';
 import { acabar } from './acabados.js';
 import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
 export { COMERCIANTES, MISIONES, PISO_B, OX, OZ };
@@ -162,6 +163,11 @@ export function crearMVD(scene) {
     L.muebles = [];
   });
 
+  // v13: el refugio en el garaje del Pocho (piezas por nivel colgadas de la malla del interior: se apagan con él)
+  const LG = LOCALES.find(l => l.id === 'garaje'), refugio = crearRefugio(LG.M, matI, unir, interiores.find(I => I.L === LG).m);
+  for (const [k, w, d, top] of [['catre', 0.8, 1.95, 0.45], ['banco', 0.8, 2.2, 0.95], ['radio', 1.1, 0.55, 0.8], ['huerta', 1.1, 1.4, 0.4]]) bloque(LG.M, PUESTOS[k].x, PUESTOS[k].z, w, d, top);
+  for (const k in PUESTOS) cosas.push({ id: 'r-' + k, tipo: 'refugio', r: k, L: LG, p: aW(LG.M, PUESTOS[k].f[0], PUESTOS[k].f[1]), y: PISO + 0.9, abierto: false });
+
   const geoMueble = [];
   C.forEach(([lid, x, z, tipo, botin, dueno], q) => {
     const L = LOCALES.find(l => l.id === lid), [w, h, d, hex] = MUEBLE[tipo];
@@ -170,6 +176,9 @@ export function crearMVD(scene) {
     const frente = aW(L.M, x, z - d / 2 - 0.55); cosas.push({ id: 'c' + q, tipo: 'cont', mueble: tipo, botin, dueno, L, p: frente, y: PISO + Math.min(h, 1.2), abierto: false });
   });
 
+  // v13: el cajón rojo de bengalas de la Aduana (la historia del helicóptero), delante de los cajones del depósito
+  { const L = LOCALES.find(l => l.id === 'deposito'), x = -5, z = -1.3; geoMueble.push(caja(1.0, 0.55, 0.62, x, 0, z, 0xb8261a), caja(1.02, 0.06, 0.64, x, 0.55, z, 0x8a1a12), caja(0.5, 0.12, 0.01, x, 0.25, z - 0.315, 0xf2e8d0)); bloque(L.M, x, z, 1.0, 0.62, 0.6);
+    cosas.push({ id: 'bengalas13', tipo: 'cont', mueble: 'el cajón de bengalas', botin: 'bengala', L, p: aW(L.M, x, z - 0.31 - 0.55), y: PISO + 0.6, abierto: false }); }
   const comerciantes = crearCalle({ geo: calle, luz: lamparas, gente, bloque, halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), marco: marcoXZ });
   const mC = new THREE.Mesh(unir(calle), matV); mvdG.add(mC);
   pintarExtra();
@@ -188,7 +197,8 @@ export function crearMVD(scene) {
     manzanaM.push({ m, M: Mz });
   }
   { const mM = new THREE.Mesh(unir(geoMueble), matV); mvdG.add(mM); interiores.push({ m: mM, L: null, todos: true }); }
-  if (lamparas.length) { const mLuz = new THREE.Mesh(unir(lamparas), matLuz); mvdG.add(mLuz); }
+  const luces13 = [mHalos]; // v13: lo que se apaga en el apagón
+  if (lamparas.length) { const mLuz = new THREE.Mesh(unir(lamparas), matLuz); mvdG.add(mLuz); luces13.push(mLuz); }
   const cartelMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
   if (cartelGeos.length) { const gg = new THREE.BufferGeometry(); const cns = cartelGeos.map(c => c.index ? c.toNonIndexed() : c); let n = 0; for (const c of cns) n += c.attributes.position.count; const P = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0; for (const cn of cns) { P.set(cn.attributes.position.array, o * 3); U.set(cn.attributes.uv.array, o * 2); o += cn.attributes.position.count; } gg.setAttribute('position', new THREE.BufferAttribute(P, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(U, 2)); mvdG.add(new THREE.Mesh(gg, cartelMat)); }
 
@@ -238,11 +248,11 @@ export function crearMVD(scene) {
       for (let i = 0; i < pp.count; i++) { const d = Math.hypot(pp.getX(i) - x, pp.getZ(i) - z) / 2.9, a = 0.34 * (1 - d) * (1 - d); pcC[i * 3] = a; pcC[i * 3 + 1] = a * 0.6; pcC[i * 3 + 2] = a * 0.24; }
       piso.setAttribute('color', new THREE.BufferAttribute(pcC, 3)); piso.deleteAttribute('uv'); gs.push(piso);
     }
-    if (gs.length) { const m = new THREE.Mesh(unir(gs.map(g => { if (!g.attributes.normal) g.computeVertexNormals(); return g; })), matCono); m.renderOrder = 3; mvdG.add(m); }
+    if (gs.length) { const m = new THREE.Mesh(unir(gs.map(g => { if (!g.attributes.normal) g.computeVertexNormals(); return g; })), matCono); m.renderOrder = 3; mvdG.add(m); luces13.push(m); }
   }
 
   // marcas
-  const nM = 80, gM = new THREE.BufferGeometry(), pM = new Float32Array(nM * 3), cM = new Float32Array(nM * 3);
+  const nM = 104, gM = new THREE.BufferGeometry(), pM = new Float32Array(nM * 3), cM = new Float32Array(nM * 3);
   gM.setAttribute('position', new THREE.BufferAttribute(pM, 3)); gM.setAttribute('color', new THREE.BufferAttribute(cM, 3));
   const marcas = new THREE.Points(gM, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, depthWrite: false, transparent: true, opacity: 0.9 })); mvdG.add(marcas);
   const papel = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), new THREE.MeshBasicMaterial({ color: 0xf2ead8 }), 24);
@@ -256,7 +266,7 @@ export function crearMVD(scene) {
       if (c.tipo === 'puerta' && c.puerta.abierto) continue;
       if (c.tipo === 'npc') continue; // v12: la gente se ve sola, sin luz flotante encima
       pM[k * 3] = c.p.x; pM[k * 3 + 1] = (c.y || PISO + 1.2) + 0.15 + Math.sin(t * 3 + k) * 0.04; pM[k * 3 + 2] = c.p.z;
-      const colr = c.tipo === 'npc' ? [0.25, 0.85, 1] : c.tipo === 'mision' ? [1, 1, 1] : c.tipo === 'bote' ? [1, 0.3, 0.15] : c.tipo === 'puerta' ? [0.9, 0.7, 0.2] : c.tipo === 'alarma' ? [1, 0.4, 0.1] : [1, 0.85, 0.3];
+      const colr = c.tipo === 'npc' ? [0.25, 0.85, 1] : c.tipo === 'mision' ? [1, 1, 1] : c.tipo === 'bote' ? [1, 0.3, 0.15] : c.tipo === 'puerta' ? [0.9, 0.7, 0.2] : c.tipo === 'alarma' ? [1, 0.4, 0.1] : c.tipo === 'refugio' ? [0.45, 1, 0.55] : [1, 0.85, 0.3];
       cM.set(colr, k * 3); k++; if (k >= nM) break;
     }
     for (let i = k; i < nM; i++) pM[i * 3 + 1] = -99;
@@ -270,7 +280,7 @@ export function crearMVD(scene) {
 
   const B = barrio.bounds;
   const api = {
-    colisiones: col, cosas, locales: LOCALES, bote, comerciantes, puertas, barrio, aMundo: (x, z) => new THREE.Vector3(wx(x), 0, wz(z)), aLocal: (id, x, z) => { const L = LOCALES.find(l => l.id === id); return L ? { p: aW(L.M, x, z), L } : null; },
+    colisiones: col, cosas, refugio, apagon(on) { for (const m of luces13) m.visible = !on; }, locales: LOCALES, bote, comerciantes, puertas, barrio, aMundo: (x, z) => new THREE.Vector3(wx(x), 0, wz(z)), aLocal: (id, x, z) => { const L = LOCALES.find(l => l.id === id); return L ? { p: aW(L.M, x, z), L } : null; },
     spawn: barrio.spawn, zombis: barrio.zombis, refuerzos: barrio.refuerzos,
     pisoEn(x, z, cy) { return pisoBarrio(x, z, barrio.pisos, barrio.rampas, PISO, cy); },
     sueloEn(x, z, cy) {

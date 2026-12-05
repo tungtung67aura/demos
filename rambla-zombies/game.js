@@ -22,6 +22,8 @@ import { MAPAS, ORDEN_MAPAS } from './mapas.js';
 import { crearMando, glifo, tipoMando, BT } from './mando.js';
 import { crearHistoria, CAPITULOS, ARMAS_HIST_INI } from './historia.js';
 import { crearMVD, NOTAS, SECRETOS, PIEZAS, PIER_I, MVD_I0, MVD_I1, MISIONES } from './mvd.js';
+import { NOCHES, tipoNoche, RADIO_DIAS, VECINOS, RECETAS, MEJORAS_REF, BARR_HP, crearHelicoptero, crearBengala } from './v13.js'; // v13: refugio, noches, historia por días
+import { LUGARES_VECINOS } from './refugio.js';
 import { OLEADAS_TOTAL, mezcla, cantidad, JEFES, MEJORAS, precioMejora, EQUIPO, VENTAJAS, PESOS, LOGROS, cargarPerfil, guardarPerfil } from './datos.js';
 
 const $ = id => document.getElementById(id);
@@ -239,6 +241,15 @@ for (const n of gente.lista) {
   mvd.cosas.push({ id: 'g' + n.id, tipo: 'npc', npc: { id: n.id, nombre: d.nombre, titulo: d.nombre + ' · ' + d.titulo, linea: '', p, centro: n.p }, p, y: mvd.sueloEn(p.x, p.z) + 1.6, L, abierto: false });
 }
 const _dibZ = [];
+// v13: solo se dibuja lo que entra en cámara (más los de muy cerca, por los golpes y la sangre). Cada zombi son ~9.5 k vértices:
+// los que quedan atrás o a los costados no se mandan a la placa.
+const _frZ = new THREE.Frustum(), _mPV = new THREE.Matrix4(), _esfZ = new THREE.Sphere(new THREE.Vector3(), 1.5), _dibV = [];
+function enCamara(lista) {
+  camera.updateMatrixWorld(); _mPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frZ.setFromProjectionMatrix(_mPV);
+  _dibV.length = 0;
+  for (const z of lista) { const p = z.g.position; if ((p.x - J.pos.x) ** 2 + (p.z - J.pos.z) ** 2 < 9) { _dibV.push(z); continue; } _esfZ.center.set(p.x, p.y + 0.9, p.z); if (_frZ.intersectsSphere(_esfZ)) _dibV.push(z); }
+  return _dibV;
+}
 function listaDibujo() { _dibZ.length = 0; for (const z of zombis) _dibZ.push(z); for (const z of gente.dibujables(J.pos.x, J.pos.z)) _dibZ.push(z); return _dibZ; }
 let zombis = [];
 const J = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vida: 100, vidaMax: 100, blindaje: 0, velY: 0, bob: 0, mov: 0, lento: 0 };
@@ -472,7 +483,7 @@ const sumaArma = (id, k, n = 1) => { const s = S.porArma[id] || (S.porArma[id] =
 function disparar() {
   const a = A(armaSel);
   if (cargador[a.id] <= 0) { if (reserva[a.id] > 0) recargar(); else { sonido.vacio(); aviso('¡Sin balas! Usá otra arma'); } cdArma = 0.25; return; }
-  cargador[a.id]--; tirosN++; inspT = 0; cdArma = cadenciaDe(a); S.disparos++; oir(J.pos.x, J.pos.z, (a.id === 'rifle' ? 70 : a.id === 'escopeta' ? 55 : 45) * (a.ruido || 1));
+  cargador[a.id]--; tirosN++; inspT = 0; cdArma = cadenciaDe(a); S.disparos++; oir(J.pos.x, J.pos.z, (a.id === 'rifle' ? 70 : a.id === 'escopeta' ? 55 : 45) * (a.ruido || 1) * (modoMVD && mvdRun && mvdRun.silenciador && a.id === 'pistola' ? 0.22 : 1)); // v13: silenciador de botella
   const suerte = a.suerte && cargador[a.id] === 0; /* Infinito: la última del tambor */
   ojoJugador(_o, _f, _r, _u); // la bala sale antes de que el retroceso levante la mira
   sonido[a.sonido](); flashT = 0.05; kick = 1 - 0.45 * adsK; retroceso += a.retroceso * (1 - 0.4 * adsK); shake = Math.max(shake, a.retroceso * 0.8 * (1 - 0.5 * adsK));
@@ -567,7 +578,7 @@ function sierra(a) { // motosierra: mientras está apretado, un diente cada 0,09
   cdArma = cadenciaDe(a); golpeAct.anim = 'sierra'; golpeAct.pesado = false; golpeAct.fin = false; sonido.motosierra(); impactoMelee();
 }
 function impactoMelee(aOtra) {
-  const a = aOtra || A(armaSel); oir(J.pos.x, J.pos.z, a.continuo ? 30 : 12);
+  const a = aOtra || A(armaSel); oir(J.pos.x, J.pos.z, a.continuo ? 30 : agachK > 0.5 && modoMVD ? 3 : 12); // v13: agachado, el golpe casi no se oye
   _f.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw));
   const G = aOtra ? GOLPE_SIMPLE : golpeAct, P = G.pesado ? (a.pesado || PESADO_DEF) : null, fr = P ? 0.55 + 0.45 * G.frac : 1;
   const multD = P ? P.dano * fr * (1 + 0.3 * nv(a.id, 'peso')) : G.fin ? 1.35 : 1, multE = P ? P.empuje * fr : G.fin ? 1.5 : 1;
@@ -587,7 +598,8 @@ function impactoMelee(aOtra) {
     if (parte === 0 && a.id !== 'machete') sonido.crujido();
     impacto = _imp.set(z.g.position.x - _d.x * 0.25 * z.esc, z.g.position.y + (parte === 0 ? 1.65 : parte === 2 ? 0.5 : 1.15) * z.esc, z.g.position.z - _d.z * 0.25 * z.esc);
     const crit = a.critico && Math.random() < a.critico ? 3 : 1; if (crit > 1) flotante('¡CRÍTICO!');
-    fuerzaMelee = multE; herir(z, danoDe(a) * multD * crit, cab, _d, empujeDe(a) * multE, true, a.id, parte); impacto = null; fuerzaMelee = 1;
+    const remate = rematarSigilo(z); if (remate) { flotante('🗡 ¡Remate silencioso!'); mvdRun.remates = (mvdRun.remates || 0) + 1; }
+    fuerzaMelee = multE; herir(z, remate ? 9999 : danoDe(a) * multD * crit, cab || remate, _d, empujeDe(a) * multE, true, a.id, parte); impacto = null; fuerzaMelee = 1;
     if (aturde && z.vivo && !z.T.jefe) { z.aturdido = Math.max(z.aturdido, aturde); z.prep = 0; }
     if (a.engancha && z.vivo && !z.T.jefe) { z.aturdido = Math.max(z.aturdido, 0.8); z.prep = 0; if (dist > 1.8) { z.kb.x -= _d.x * Math.min(9, (dist - 1.2) * 3.2); z.kb.z -= _d.z * Math.min(9, (dist - 1.2) * 3.2); } } // la caña: lo trae para vos
     if (modoInf) alPegar(z, a, _imp, false);
@@ -1278,6 +1290,7 @@ function moverJugador(dt) {
   let vel = (teclas.ShiftLeft || teclas.ShiftRight || len > 0.95 && movil || mandoCorre && len > 0.3 ? 7.5 : 5.2) * (ventajas.has('mate') ? 1.15 : 1);
   if (adsK > 0.05) vel = Math.min(vel, 5.2) * (1 - 0.42 * adsK); else if (cargaT > 0) vel *= 0.8; /* v9: apuntando o cargando, más despacio */
   if (J.lento > 0) { vel *= 0.55; J.lento -= dt; }
+  if (agachK > 0.3) vel = Math.min(vel, 5.2) * (1 - 0.48 * agachK); // v13: agachado
   const sy = Math.sin(J.yaw), cy = Math.cos(J.yaw);
   const vx = (cy * mx - sy * mz) * vel, vz = (-sy * mx - cy * mz) * vel;
   const nx = J.pos.x + vx * dt, nz = J.pos.z + vz * dt;
@@ -1511,7 +1524,7 @@ let menuZ = false;
 // ---------- IA (Actualización 2): ruido, decisiones repartidas en el tiempo, rodeo de obstáculos, cerco ----------
 // Los disparos y golpes hacen ruido: los zombis lejos que lo oyen se alertan y vienen; los que no, deambulan acercándose despacio.
 const RUIDO = new Float64Array(4); // x, z, radio, tiempo
-function oir(x, z, r) { if (eventoOla === 'temporal') r *= 0.6; /* v9.1: el viento tapa los tiros */ if (r >= RUIDO[2] || tiempo - RUIDO[3] > 0.3) { RUIDO[0] = x; RUIDO[1] = z; RUIDO[2] = r; } RUIDO[3] = tiempo; }
+function oir(x, z, r) { if (eventoOla === 'temporal') r *= 0.6; if ((x - J.pos.x) ** 2 + (z - J.pos.z) ** 2 < 9) ruidoJ = Math.max(ruidoJ, r); /* v13: el medidor de ruido */ /* v9.1: el viento tapa los tiros */ if (r >= RUIDO[2] || tiempo - RUIDO[3] > 0.3) { RUIDO[0] = x; RUIDO[1] = z; RUIDO[2] = r; } RUIDO[3] = tiempo; }
 const GRITO = new Float64Array([0, 0, -1]); let eventoPuerto = false; /* U4: grito del Gritón (x, z, hasta) y el contenedor del puerto */
 const IA_ALERTA = 32; // m: más cerca de esto, cualquiera persigue
 // al entrar a 10 m, cada zombi elige el sector libre del cerco (8 sectores) más cercano al lado por donde viene:
@@ -1602,7 +1615,7 @@ function distObj(x, z) { // distancia al borde del objetivo de la historia; deja
 function pegarObj(cant, p) {
   if (!OBJ.activo) return; OBJ.vida -= cant * (OBJ.k || 1); sonido.golpe && sonido.golpe(0.5);
   ef.impacto(_p.set(p.x + _od.x * 0.6, p.y + 1.2, p.z + _od.z * 0.6), -_od.x, -_od.z, true);
-  if (tiempo - OBJ.golpeT > 3) { OBJ.golpeT = tiempo; aviso(hist && hist.paso && hist.paso.t === 'escoltar' ? '¡Le están pegando al ómnibus!' : '¡Están rompiendo el objetivo!'); }
+  if (tiempo - OBJ.golpeT > 3) { OBJ.golpeT = tiempo; aviso(modoMVD ? '¡Le están dando a la barricada del garaje!' : hist && hist.paso && hist.paso.t === 'escoltar' ? '¡Le están pegando al ómnibus!' : '¡Están rompiendo el objetivo!'); }
 }
 function golpeZombi(z, dist, dx, dz) {
   // resolvió la preparación: ¿todavía estás al alcance?
@@ -1653,14 +1666,15 @@ function simZombis(dt) {
     z.golpeT -= dt; if (z.ataque > 0) z.ataque -= dt; if (z.aturdido > 0) z.aturdido -= dt;
     const alcance = T.alcance;
     // --- comportamiento por tipo
-    if (z.tipo === 'escupidor' && enJuego && !z.sube) {
+    const quieto13 = modoMVD && !z.despierto; // v13: en el barrio, los especiales dormidos no actúan
+    if (z.tipo === 'escupidor' && enJuego && !z.sube && !quieto13) {
       z.timerIA -= dt;
       if (dist < 14 && dist > 4.5 && local(p.x, p.z, _l).d > -10.4) { // en la arena no se planta: primero sube a la rambla
         v *= dist < (quedanOla <= 2 ? 6 : 10) ? 0 : 0.6; // se planta a distancia (si es de los últimos, se arrima: que no quede escondido escupiendo detrás de un auto)
         if (z.timerIA <= 0 && z.prep <= 0) { z.prep = z.prepTotal = T.prep; z.accion = 'escupir'; z.timerIA = 3 + Math.random() * 1.5; }
       }
     }
-    if (z.tipo === 'griton' && enJuego && !z.sube) { /* U4: se planta y grita: alerta y apura a la horda cercana */
+    if (z.tipo === 'griton' && enJuego && !z.sube && !quieto13) { /* U4: se planta y grita: alerta y apura a la horda cercana */
       z.timerIA -= dt;
       if (dist < 24 && dist > 3 && z.timerIA <= 0 && z.prep <= 0) { z.prep = z.prepTotal = T.prep; z.accion = 'gritar'; z.timerIA = 7 + Math.random() * 3; v = 0; }
     }
@@ -1681,7 +1695,7 @@ function simZombis(dt) {
     }
     if (z.grupo) v *= z.grupo.furiaT > tiempo ? 1.5 : z.grupo.vivos >= 3 ? 1.12 : 1; /* v9.1: la hinchada en bloque; si les bajás uno, se calientan */
     if (z.ritmoT > tiempo) v *= 1.25;
-    if (z.tipo === 'explosivo' && enJuego) {
+    if (z.tipo === 'explosivo' && enJuego && !quieto13) {
       if (z.mecha > 0) {
         z.mecha -= dt; v = T.vel * 0.5;
         if (Math.floor(z.mecha * 8) !== Math.floor((z.mecha + dt) * 8)) sonido.mecha();
@@ -1733,6 +1747,7 @@ function simZombis(dt) {
           if (dist < 5.5 && enJuego) { recibirDano(T.dano * MODO().dano, p.x, p.z); empujarJugador(dx / dist, dz / dist, 2.2); }
         } else if (z.accion === 'gritar' && enJuego) {
           oir(p.x, p.z, 40); GRITO[0] = p.x; GRITO[1] = p.z; GRITO[2] = tiempo + 4; sonido.grito(); z.ataque = 0.5;
+          if (modoMVD) { for (const o of zombis) if (o.vivo && !o.encerrado && (o.g.position.x - p.x) ** 2 + (o.g.position.z - p.z) ** 2 < 32 * 32) { o.despierto = true; o.tirado = false; o.alerta = 9; o.velMult = Math.max(o.velMult, 0.6); } if (tiempo > (z.avisoGrito || 0)) { z.avisoGrito = tiempo + 8; aviso('¡Un chillón! Despertó a los de la cuadra'); } } // v13
           if (dist < 15) { shake = Math.max(shake, 0.35); aviso('¡Un Gritón llamó a la horda!'); }
         } else if (z.accion === 'escupir' && enJuego) {
           _p.set(p.x, p.y + 1.6 * z.esc, p.z); _fin.set(J.pos.x, J.pos.y + 0.2, J.pos.z);
@@ -2386,6 +2401,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyV') golpeRapido();
   if (e.code === 'KeyE') interactuar();
   if (e.code === 'KeyN' && modoMVD && estado === 'jugando') abrirNotas(-1, true);
+  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && modoMVD && estado === 'jugando' && !e.repeat) agachar(); // v13
   if (e.code === 'Escape' || e.code === 'KeyP') pausar();
   const n = e.key === '0' ? 10 : +e.key; if (n >= 1) { const L = ARMAS.filter(x => tiene.has(x.id)); if (n <= L.length) elegirArma(L[n - 1].id); } // la n-ésima de las que tenés
 });
@@ -2517,6 +2533,7 @@ addEventListener('touchend', soltar); addEventListener('touchcancel', soltar);
 const tap = (id, fn) => $(id).addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fn(); vibrar(8); tocar(e); }, { passive: false });
 tap('b-recarga', () => recargar());
 tap('b-golpe', () => golpeRapido());
+tap('b-agachar', () => agachar()); // v13: sigilo
 { // v9.1: botón LANZAR: tocar tira, mantener cambia entre molotov y petardos
   const b = $('b-lanzar'); let t0 = 0, tm = null;
   b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); t0 = performance.now(); tm = setTimeout(() => { tm = null; cambiarLanz(); vibrar(15); }, 420); }, { passive: false });
@@ -2621,7 +2638,8 @@ function seguir() {
   if (!movil) pedirLock();
 }
 function aMenu() {
-  if (modoMVD) { for (const n of gente.lista) n.visible = false; if (dlgN) cerrarDialogo(true); sonido.viento(false); if (mvdIntro) terminarIntro(true); mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
+  $('b-agachar').classList.add('oculto');
+  if (modoMVD) { mvdHorda = null; mvdHeli = null; heli13.g.visible = false; bengala13.g.visible = false; OBJ.activo = false; agachar(false); agachado = false; finNoche(); for (const n of gente.lista) n.visible = false; if (dlgN) cerrarDialogo(true); sonido.viento(false); if (mvdIntro) terminarIntro(true); mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
   if (modoInf && oleada > 1 && estado !== 'fin' && estado !== 'inicio') cerrarPartida(false); /* Infinito: salir también cuenta la marca */
   telon(() => {
     estado = 'inicio'; modoPlay = false; modoContra = false; revisarSkins(); if (modoHist) { modoHist = false; mapaHist = null; histCap = null; hist.limpiar(); camEscV = null; } PANTALLAS.forEach(ocultar); mostrar('inicio'); pintarMapas();
@@ -3094,7 +3112,7 @@ function cuadro(ahora, sinRender) {
   // cámara (interpolada entre los dos últimos pasos de física)
   let cx = J.pos.x, cy = J.pos.y, cz = J.pos.z;
   if (J.px !== undefined && (cx - J.px) ** 2 + (cz - J.pz) ** 2 < 4) { cx = J.px + (cx - J.px) * alfa; cy = J.py + (cy - J.py) * alfa; cz = J.pz + (cz - J.pz) * alfa; }
-  camera.position.set(cx, cy + 1.65 + Math.sin(J.bob * 2) * 0.03 * J.mov, cz);
+  camera.position.set(cx, cy + 1.65 - agachK * 0.6 + Math.sin(J.bob * 2) * 0.03 * J.mov, cz);
   const mar = mareoT > 0 ? Math.min(1, mareoT) * 0.06 : 0; /* v9.1: aturdido por el bombo */
   if (mvdEsc) animEscape(dt);
   if (mvdIntro) animIntro(dt);
@@ -3107,7 +3125,7 @@ function cuadro(ahora, sinRender) {
   interpolarZombis(alfa, true);
   gGente.visible = modoMVD;
   if (modoMVD) { gente.update(dt * ruedaK, ahora / 1000, J.pos.x, J.pos.z, dlgN); camDialogo(dt); }
-  horda.dibujar(modoMVD ? listaDibujo() : zombis);
+  horda.dibujar(enCamara(modoMVD ? listaDibujo() : zombis));
   interpolarZombis(alfa, false);
   gSangre.attributes.position.needsUpdate = true;
   animarArma(dt); efectosArma(dt);
@@ -3652,7 +3670,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') { /* actuali
 
 // ================= v10: SOLO EN MVD (mundo abierto) =================
 function perfilMVD() { return perfil.mvd || (perfil.mvd = { run: null, notas: [], secretos: [], ganado: 0, mejor: 0 }); }
-function runNuevo() { return { pesos: 0, misiones: {}, eventos: {}, pistas: [], llaves: [], refNoche: 0, x: null, z: null, yaw: 0, vida: 100, vidaMax: 100, blindaje: 0, tiene: ['pistola', 'termo'], res: {}, lanz: { molotov: 1, petardo: 1 }, vallas: 0, mates: 1, abiertos: [], notas: [], secretos: [], piezas: [], t: 0, bajas: 0, radio: false }; }
+function runNuevo() { return { pesos: 0, misiones: {}, eventos: {}, pistas: [], llaves: [], refNoche: 0, x: null, z: null, yaw: 0, vida: 100, vidaMax: 100, blindaje: 0, tiene: ['pistola', 'termo'], res: {}, lanz: { molotov: 1, petardo: 1 }, vallas: 0, mates: 1, abiertos: [], notas: [], secretos: [], piezas: [], t: 0, bajas: 0, radio: false, ref: refNuevo() }; }
 function guardarMVD() {
   if (!modoMVD || !mvdRun || estado === 'fin') return;
   const R = mvdRun; R.x = J.pos.x; R.z = J.pos.z; R.yaw = J.yaw; R.vida = Math.max(1, Math.round(J.vida)); R.vidaMax = J.vidaMax; R.blindaje = Math.round(J.blindaje); R.tiene = [...tiene];
@@ -3672,13 +3690,13 @@ function jugarMVD(continuar) {
     J.pos.y = pisoEn(J.pos.x, J.pos.z); J.vidaMax = R.vidaMax; J.vida = R.vida; J.blindaje = R.blindaje;
     tiene = new Set(R.tiene); for (const id in R.res) reserva[id] = R.res[id]; lanzN.molotov = R.lanz.molotov; lanzN.petardo = R.lanz.petardo; vallasN = R.vallas; hudLanz();
     armaSel = ''; elegirArma(tiene.has('pistola') ? 'pistola' : [...tiene][0], true); armarBarra();
-    if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } pesos = R.pesos; mvdEsc = null; camEscV = null; mvdPlaza = null; mvdRefT = R.x === null ? 50 : 18; $('franjas').classList.remove('on');
+    if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } if (!R.ref) R.ref = refNuevo(); pesos = R.pesos; mvdEsc = null; mvdHorda = null; mvdHeli = null; heli13.g.visible = false; bengala13.g.visible = false; OBJ.activo = false; agachar(false); finNoche(); camEscV = null; mvdPlaza = null; mvdRefT = R.x === null ? 50 : 18; $('franjas').classList.remove('on');
     for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
     mvdNoche = null; mvdZona = ''; mvdLocal = null; mvdCerca = null; mvdGuardT = 0; mvdSpawnT = 0; bajas = R.bajas || 0;
     colocarZombisMVD(R); mundo.setAlba(nocheDe(R.t) ? 0 : 0.9);
-    gente.reset(); for (const c of mvd.cosas) if (c.tipo === 'npc' && c.id[0] === 'g') { const n = gente.get(c.npc.id); c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = n.def.donde.local ? mvd.locales.find(l => l.id === n.def.donde.local) : null; } genteT = 0; simGente(0, nocheDe(R.t));
+    gente.reset(); for (const n of gente.lista) { n.enRefugio = false; if (n.donde0) n.def.donde = n.donde0; } refrescarRefugio(); for (const c of mvd.cosas) if (c.tipo === 'npc' && c.id[0] === 'g') { const n = gente.get(c.npc.id); c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = n.def.donde.local ? mvd.locales.find(l => l.id === n.def.donde.local) : null; } genteT = 0; simGente(0, nocheDe(R.t));
     if (R.guia === undefined) R.guia = R.x === null ? 0 : 3;
-    sonido.viento(true); mvdAmbT = 4; mvdObjTxt = '';
+    sonido.viento(true); mvdAmbT = 4; mvdObjTxt = ''; $('b-agachar').classList.remove('oculto');
     if (R.x === null && !R.introVista) empezarIntro();
     else mensaje('Solo en MVD', 'Seguís donde lo dejaste. Día ' + diasDe(R.t) + ' · ' + R.piezas.length + '/3 piezas', false, 2.6);
     hud(); revisarGiro();
@@ -3763,8 +3781,9 @@ function poblarDiaMVD(R, dt) {
   if (!mvdPend.length || (mvdPendT -= dt) > 0) return;
   mvdPendT = 1.5;
   let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
-  if (vivos >= Math.min(48, 44 + dia * 2)) return; // tope: nunca satura (las alcantarillas de noche llegan hasta 50)
-  for (let i = 0; i < mvdPend.length; i++) { const s = mvdPend[i]; if (enVistaMVD(s.x, s.z)) continue; mvdPend.splice(i, 1); ponerZombiMVD(s); return; }
+  const esp = vivos < 50 && mvdPend.some(s => s.especial); // v13: los especiales del día pasan primero (hasta 50)
+  if (vivos >= Math.min(48, 44 + dia * 2) && !esp) return; // tope: nunca satura (las alcantarillas de noche llegan hasta 50)
+  for (let i = 0; i < mvdPend.length; i++) { const s = mvdPend[i]; if (enVistaMVD(s.x, s.z) || (esp && !s.especial)) continue; mvdPend.splice(i, 1); ponerZombiMVD(s); return; }
 }
 let mvdRefT = 18;
 function simMVD(dt) {
@@ -3774,9 +3793,10 @@ function simMVD(dt) {
   const zn = mvd.zona(J.pos.x, J.pos.z), noche = nocheDe(R.t);
   if (noche !== mvdNoche) {
     if (mvdNoche !== null) {
-      if (noche) { R.refNoche = 0; mvdRefT = 16 + Math.random() * 10; mensaje('Cae la noche', 'Día ' + diasDe(R.t) + '. Se oyen pasos en las alcantarillas.', true, 2.0); sonido.noche ? sonido.noche() : sonido.oleada(); }
-      else { mensaje('Amanece', 'Día ' + diasDe(R.t) + '. Se calman un poco. Aprovechá.', false, 2.0); sonido.amanecer ? sonido.amanecer() : sonido.oleada(); }
+      if (noche) { R.refNoche = 0; mvdRefT = 16 + Math.random() * 10; sonido.noche ? sonido.noche() : sonido.oleada(); alAnochecer(R); } // v13: cada noche tiene su carácter
+      else { mensaje('Amanece', 'Día ' + diasDe(R.t) + '. Se calman un poco. Aprovechá.', false, 2.0); sonido.amanecer ? sonido.amanecer() : sonido.oleada(); alAmanecer(R); }
     }
+    else if (noche) alAnochecer(R, true); // v13: al cargar de noche, la noche sigue siendo la que era
     if (mvdNoche !== null) { const f = $('fundido'); f.className = ''; void f.offsetWidth; f.className = noche ? 'noche' : 'dia'; }
     mvdNoche = noche; mundo.setAlba(noche ? 0 : 0.9); hud();
   }
@@ -3790,6 +3810,8 @@ function simMVD(dt) {
   simGente(dt, noche);
   poblarDiaMVD(R, dt);
   acontecimientosMVD(R, dt, noche);
+  simSigilo(dt); simHorda(R, dt); simHeli(R, dt); // v13
+  { const b = mvd.cosas.find(q => q.id === 'bengala13'); if (b) b.visible = capMVD(R) === 3 && diasDe(R.t) >= 5 && !noche && !mvdHeli && !R.heliPerdido; }
   for (const z of zombis) {
     if (!z.vivo) continue;
     const d2 = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2;
@@ -3802,7 +3824,7 @@ function simMVD(dt) {
       continue;
     }
     // v11: nadie persigue por persiguir. Se despiertan si te ven (más lejos de noche), si hacés ruido o si te acercás a uno tirado
-    const vista = (z.tirado ? 7 : (noche ? 15 : 11)) + (z.caliente ? (noche ? 4 : 2) : 0);
+    const vista = ((z.tirado ? 7 : (noche ? 15 : 11)) + (z.caliente ? (noche ? 4 : 2) : 0)) * sigiloK(z, noche); // v13: agachado, a oscuras o por la espalda te ven menos
     if (!z.despierto && (d2 < vista * vista || z.alerta > 0)) {
       z.despierto = true; z.tirado = false; z.alerta = Math.max(z.alerta, 6);
       // zonas calientes: si uno se despierta, se despiertan los de al lado (manada)
@@ -3812,7 +3834,7 @@ function simMVD(dt) {
         if (od < 20 * 20) { o.despierto = true; o.tirado = false; o.alerta = Math.max(o.alerta, 5); }
       }
     }
-    else if (z.despierto && d2 > (z.caliente && noche ? 54 : 46) * (z.caliente && noche ? 54 : 46) && z.alerta <= 0) z.despierto = false; // te perdieron
+    else if (z.despierto && !z.horda && d2 > (z.caliente && noche ? 54 : 46) * (z.caliente && noche ? 54 : 46) && z.alerta <= 0) z.despierto = false; // te perdieron
     if (!z.despierto) {
       z.velMult = 0;
       if (!z.tirado) { // deambula cerca de donde estaba
@@ -3829,14 +3851,14 @@ function simMVD(dt) {
       let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
       if ((R.refNoche || 0) < 4 && vivos < 50) {
         const pts = mvd.refuerzos.filter(q => !enVistaMVD(q.x, q.z) && posValida(q.x, q.z));
-        if (pts.length) { const q = pts[Math.random() * pts.length | 0]; const z = spawnEn(Math.random() < 0.35 ? 'corredor' : 'normal', q.x, q.z, { alerta: 4 }); if (z) { R.refNoche = (R.refNoche || 0) + 1; if ((q.x - J.pos.x) ** 2 + (q.z - J.pos.z) ** 2 < 70 * 70) aviso(q.tipo === 'alcantarilla' ? 'Se oye una tapa de alcantarilla' : 'Se oye un portón al fondo'); } }
+        if (pts.length) { const q = pts[Math.random() * pts.length | 0]; const dd = diasDe(R.t), rt = Math.random(), z = spawnEn(dd >= 3 && rt < 0.12 ? 'explosivo' : dd >= 2 && rt < 0.24 ? 'griton' : dd >= 3 && rt < 0.34 ? 'escupidor' : rt < 0.6 ? 'corredor' : 'normal', q.x, q.z, { alerta: 4 }); /* v13: de noche salen los especiales */ if (z) { R.refNoche = (R.refNoche || 0) + 1; if ((q.x - J.pos.x) ** 2 + (q.z - J.pos.z) ** 2 < 70 * 70) aviso(q.tipo === 'alcantarilla' ? 'Se oye una tapa de alcantarilla' : 'Se oye un portón al fondo'); } }
       }
     }
   }
   const c = mvd.cercana(J.pos.x, J.pos.z, 1.7, J.pos.y);
   if (c !== mvdCerca) {
     mvdCerca = c; const b = $('hist-usar');
-    const txtP = c ? (c.tipo === 'npc' ? 'Hablar con ' + c.npc.nombre : c.tipo === 'mision' ? 'Agarrar ' + c.m.cosa : c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : c.tipo === 'puerta' ? (c.puerta.tipo === 'rompible' ? 'Echar la puerta' : 'Abrir la puerta') : c.tipo === 'alarma' ? 'Revisar el auto' : R.piezas.length >= 3 ? 'Subir al furgón' : 'Furgón del Flaco (te faltan piezas)') : '';
+    const txtP = c ? (c.tipo === 'npc' ? 'Hablar con ' + c.npc.nombre : c.tipo === 'mision' ? 'Agarrar ' + c.m.cosa : c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : c.tipo === 'puerta' ? (c.puerta.tipo === 'rompible' ? 'Echar la puerta' : 'Abrir la puerta') : c.tipo === 'alarma' ? 'Revisar el auto' : c.tipo === 'refugio' ? (c.r === 'catre' ? 'Catre: dormir, guardar, vecinos' : c.r === 'banco' ? 'Banco de trabajo' : c.r === 'radio' ? (R.ref.radio ? 'Escuchar la radio' : 'Arreglar la radio') : c.r === 'huerta' ? (R.ref.cosecha ? 'Cosechar la huerta' : 'La huerta') : 'La barricada') : c.tipo === 'bengala' ? '🔥 Prender la bengala' : R.piezas.length >= 3 ? 'Subir al furgón' : 'Furgón del Flaco (te faltan piezas)') : '';
     if (c) { b.innerHTML = `${movil ? '👆' : mandoActivo ? glifo(BT.A) : '<kbd>E</kbd>'} ${txtP}`; b.classList.remove('oculto'); interactuarFn = () => usarMVD(c); }
     else { b.classList.add('oculto'); interactuarFn = null; }
   }
@@ -3868,6 +3890,8 @@ function usarMVD(c) {
     if (falta.length) { aviso('Te falta ' + falta.map(k => PIEZAS[k]).join(', ')); sonido.clic(); return; }
     ganarMVD(); return;
   }
+  if (c.tipo === 'refugio') { abrirRefugio(c.r); mvdCerca = null; return; } // v13
+  if (c.tipo === 'bengala') { prenderBengala(c); mvdCerca = null; $('hist-usar').classList.add('oculto'); interactuarFn = null; return; }
   if (c.tipo === 'npc') { const n = gente.get(c.npc.id); if (n && n.visible) abrirDialogo(n); else abrirTrueque(c.npc); return; }
   if (c.tipo === 'puerta') {
     const P = c.puerta;
@@ -3890,6 +3914,7 @@ function botinMVD(b) {
   if (b.startsWith('llave:')) { const k = b.slice(6); R.llaves = R.llaves || []; if (!R.llaves.includes(k)) R.llaves.push(k); aviso('Encontraste una llave'); sonido.objetivo ? sonido.objetivo() : sonido.plata(); return; }
   if (b.startsWith('arma:')) { const id = b.slice(5); const nueva = !tiene.has(id); tiene.add(id); const a = A(id); if (a.tipo === 'fuego') { cargador[id] = cargMax(a); reserva[id] = (reserva[id] || 0) + a.cargador * 2; } armarBarra(); elegirArma(id); aviso((nueva ? '¡Nueva arma! ' : 'Más balas: ') + a.nombre); sonido.plata(); return; }
   if (b === 'alijo') { R.pesos = pesos += 90; lanzN.molotov += 2; J.blindaje = Math.min(100, J.blindaje + 50); for (const id of tiene) { const a = A(id); if (a.tipo === 'fuego' && reserva[id] !== Infinity) reserva[id] = (reserva[id] || 0) + a.cargador * 3; } hudLanz(); mensaje('★★ ¡Alijo!', '90 pesos, balas de sobra, 2 molotov y un chaleco', false); sonido.victoria(); return; }
+  if (b === 'bengala') { R.bengala = true; mensaje('¡Bengalas de la Aduana!', 'Con esto el helicóptero te ve. Falta la antena en la radio del garaje', false, 2.6); sonido.objetivo(); return; } // v13
   if (b === 'nota') b = 'balas';
   rarezaMVD();
   if (b === 'comida') { R.mates++; J.vida = Math.min(J.vidaMax, J.vida + 10); }
@@ -3916,17 +3941,21 @@ function secretoMVD(id) {
   if (id === 'cuidacoches') J.blindaje = 100;
   if (id === 'plata') revisarSkins();
 }
-function ganarMVD() {
-  const R = mvdRun, P = perfilMVD(); estado = 'fin'; disparando = false; autoDisparo = false; if (document.pointerLockElement) document.exitPointerLock();
+function ganarMVD(final = 'furgon') {
+  const R = mvdRun, P = perfilMVD(); ocultar('trueque'); refAbierto = null; OBJ.activo = false; agachar(false); estado = 'fin';
+  if (!(P.finales = P.finales || []).includes(final)) P.finales.push(final); // v13: tres finales disparando = false; autoDisparo = false; if (document.pointerLockElement) document.exitPointerLock();
   P.ganado = (P.ganado || 0) + 1; const min = Math.round(R.t / 60); if (!P.mejor || min < P.mejor) P.mejor = min; P.run = null; perfil.bajas += bajas; guardarPerfil(perfil);
   $('hist-usar').classList.add('oculto'); interactuarFn = null;
   sonido.victoria(); mundo.fuegos(4); mundo.setAlba(1); capaJuego(false); $('mvd-hud').classList.add('oculto'); $('franjas').classList.add('on');
-  mvdEsc = { t: 0, msg: 0 }; scene.fog.density = MAPA.atmo.densidad;
-  $('fin').classList.add('victoria'); $('fin-titulo').textContent = '¡Te fuiste de Montevideo!';
+  mvdEsc = { t: 0, msg: 0, final }; scene.fog.density = MAPA.atmo.densidad; finNoche();
+  $('fin').classList.add('victoria'); $('fin-titulo').textContent = final === 'heli' ? '¡Te sacó el Ejército!' : final === 'resistir' ? '¡El barrio resiste!' : '¡Te fuiste de Montevideo!';
   const GG = R.gente || {}, salvados = [GG.silvia && GG.silvia.estado === 'furgon' ? 'la maestra Silvia y dos gurises de 4º' : '', GG.marta && GG.marta.estado === 'curada' ? 'Marta, la farmacéutica' : ''].filter(Boolean);
-  $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.` + (salvados.length ? `<br>En la caja del furgón van con vos: <b>${salvados.join(' y ')}</b>.` : '');
+  const V13 = vecinosEnRefugio(R).map(id => gente.get(id).def.nombre);
+  if (final === 'heli') $('fin-sub').innerHTML = `Solo en MVD: la bengala, la escalera y arriba, en <b>${min} min</b> (día ${diasDe(R.t)}).` + (V13.length ? `<br>En el helicóptero suben también: <b>${V13.join(', ')}</b>.` : '<br>Desde arriba, el barrio parece un mapa viejo.');
+  else if (final === 'resistir') $('fin-sub').innerHTML = `Solo en MVD: el garaje del Pocho es ahora <b>el refugio de Ciudadela</b>. Día ${diasDe(R.t)}, ${R.ref.hordas} horda${R.ref.hordas === 1 ? '' : 's'} aguantada${R.ref.hordas === 1 ? '' : 's'}.<br>Se quedan con vos: <b>${V13.join(', ')}</b>. Montevideo resiste.`;
+  else $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.` + (salvados.length ? `<br>En la caja del furgón van con vos: <b>${salvados.join(' y ')}</b>.` : '');
   $('fin-stats').innerHTML = [[bajas, 'zombis'], [R.notas.length + '/' + NOTAS.length, 'notas'], [R.secretos.length + '/' + SECRETOS.length, 'secretos'], [R.abiertos.length, 'cosas revisadas'], [Object.values(R.gente || {}).filter(e => e.rep > 0).length, 'vecinos que te deben una']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
-  $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min`; $('b-otra').textContent = 'Nueva partida';
+  $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min · finales: ${P.finales.length}/3 (${P.finales.map(f => ({ furgon: 'furgón', heli: 'helicóptero', resistir: 'resistir' })[f]).join(', ')})`; $('b-otra').textContent = 'Nueva partida';
   setTimeout(() => { mostrar('fin'); capaJuego(false); $('franjas').classList.remove('on'); }, 8200);
 }
 // ---- v10.1: comerciantes (trueque) y Doña Chela ----
@@ -3993,6 +4022,7 @@ function camDialogo(dt) {
 function pintarDialogo() {
   const n = dlgN; if (!n) return;
   const D = dialogo(n, G_DLG), E = estadoDe(G_DLG, n.id);
+  { const o = opcionRefugio(n, E); if (o) D.opciones.splice(Math.max(0, D.opciones.length - 1), 0, o); } // v13: invitarlo al refugio
   $('dlg-nom').textContent = n.def.nombre; $('dlg-tit').textContent = n.def.titulo;
   $('dlg-linea').textContent = '«' + (dlgResp || D.linea) + '»';
   $('dlg-plata').textContent = `$ ${pesos} · 🧉 ${mvdRun.mates} · chatarra ${vallasN} · ❤ ${Math.ceil(J.vida)}`;
@@ -4062,10 +4092,11 @@ function simGente(dt, noche) {
     n.visible = vis;
     const c = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === n.id); if (c) c.visible = vis;
   }
+  refugioGente(R); // v13
 }
 function abrirTrueque(C) {
   if (mvdRun && mvdRun.guia === 2 && C.id === 'ruben') { mvdRun.guia = 3; sonido.objetivo(); }
-  tqC = C; const R = mvdRun;
+  tqC = C; refAbierto = null; $('b-tq-volver').textContent = 'Seguir caminando'; const R = mvdRun;
   if (estado === 'jugando') { estado = 'pausa'; soltarControles(); if (document.pointerLockElement) document.exitPointerLock(); }
   $('tq-titulo').textContent = C.titulo; let linea = C.linea, of = ofertasDe(C.id);
   const Q = MISIONES.find(q => q.npc === C.id), est = Q && R.misiones[Q.id], misOf = [];
@@ -4087,7 +4118,7 @@ function abrirTrueque(C) {
   }
   mostrar('trueque');
 }
-clic('b-tq-volver', () => { tqC = null; seguir(); });
+clic('b-tq-volver', () => { tqC = null; refAbierto = null; seguir(); });
 function premioMision(id) {
   const R = mvdRun;
   if (id === 'brian') { R.mates += 2; pesos += 80; J.blindaje = Math.min(100, J.blindaje + 30); pista('cuidacoches'); pista('plata'); }
@@ -4140,16 +4171,34 @@ function guiaMVD(R, L) {
   if (R.guia === 0) { const G = mvd.locales.find(q => q.id === 'garaje'); if (L !== G && (J.pos.x - mvd.spawn.x) ** 2 + (J.pos.z - mvd.spawn.z) ** 2 > 16) { R.guia = 1; sonido.objetivo(); aviso('✔ Saliste del garaje'); } else { txt = 'Salí del garaje a la calle Ciudadela'; p = G.ent; } }
   if (R.guia === 1) { const C = mvd.cosas.find(q => q.botin === 'arma:machete'); if (tiene.has('machete') || (C && C.abierto)) { R.guia = 2; sonido.objetivo(); aviso('✔ Ya tenés con qué defenderte'); } else { txt = 'Agarrá el machete en la Ferretería El Tornillo, al lado'; p = C.p; } }
   if (R.guia === 2) { const N = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === 'ruben'); txt = 'Hablá con Rubén, el kiosquero de la calle Yi'; p = N.p; }
-  if (R.guia >= 3) { txt = R.piezas.length >= 3 ? '¡Al furgón del Flaco, portón norte!' : `Juntá la llave, la nafta y el salvoconducto (${R.piezas.length}/3)`; p = R.piezas.length >= 3 ? mvd.bote.p : null; fin = true; }
+  if (R.guia >= 3) { const O = objetivoHistoria(R); txt = O.txt; p = O.p || null; if (!p && R.piezas.length >= 3) { txt += ' · o el furgón del Flaco, portón norte'; p = mvd.bote.p; } fin = true; } // v13: la historia por días
   mvdGuiaP = p;
   const d = p ? Math.round(Math.hypot(p.x - J.pos.x, p.z - J.pos.z)) : 0;
   const html = `<small>${fin ? 'Objetivo' : 'Primeros pasos · ' + (R.guia + 1) + '/3'}</small>${txt}${p ? ` · ${d} m` : ''}`;
   if (html !== mvdObjTxt) { mvdObjTxt = html; $('mvd-obj').innerHTML = html; }
 }
 let mvdGuiaP = null;
+// v13: los otros dos finales. El helicóptero sube con vos colgado de la escalera; el refugio: la cámara se aleja de la cortina al amanecer
+function animFinal13(E, dt) {
+  E.t += dt; const k = Math.min(1, E.t / 8), s = k * k * (3 - 2 * k);
+  if (E.final === 'heli') {
+    const H = heli13.g, h0 = H.position.clone(); H.position.y += dt * (2 + s * 6); H.position.z += dt * s * 14; H.rotation.x = -0.15 * s; heli13.animar(dt, tiempo); void h0;
+    const pos = new THREE.Vector3(H.position.x + 9 - s * 3, H.position.y - 4 + s * 3, H.position.z - 14 - s * 6), mira = H.position;
+    const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z; camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+    const L = [[0, '¡Arriba!', 'Te agarrás de la escalera y el piso se va'], [2.8, 'La Plazoleta Yi, chiquita', 'La bengala sigue prendida entre los finados'], [5.4, 'Rumbo al Cerro', 'Montevideo amanece desde el aire']];
+    while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg === 2) mundo.fuegos(2); E.msg++; }
+  } else {
+    const G = LG13(), c = puertaRefugio, out = new THREE.Vector3(3.5 - s * 2.5, 0, -G.p / 2 - 5.5 - s * 1.5).applyMatrix4(G.M);
+    /* grúa: arranca a la altura de los ojos en la vereda de enfrente y sube por encima de la cortina (no se aleja: la calle es angosta) */ const pos = new THREE.Vector3(out.x, mvd.sueloEn(out.x, out.z) + 1.7 + s * 11, out.z), mira = new THREE.Vector3(c.x, mvd.sueloEn(c.x, c.z) + 1.6, c.z);
+    const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z; camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+    const L = [[0, 'El refugio de Ciudadela', 'La cortina tapiada, la huerta, la radio prendida'], [2.8, 'Se quedan', 'Los vecinos, el Pocho y vos. Mañana se siembra de nuevo'], [5.4, 'Montevideo resiste', 'Radio Sarandí los anota: barrio que resiste']];
+    while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg >= 1) mundo.fuegos(3); E.msg++; }
+  }
+  if (E.t > 8.2) mvdEsc = null;
+}
 // la escapada: letterbox, la cámara deja el muelle, sube y mira cómo el pesquero se va al río mientras amanece
 function animEscape(dt) {
-  const E = mvdEsc; E.t += dt; const b = mvd.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
+  const E = mvdEsc; if (E.final === 'heli' || E.final === 'resistir') return animFinal13(E, dt); E.t += dt; const b = mvd.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
   const pos = new THREE.Vector3(b.x + 7, 3.2 + s * 14, b.z - 10 - s * 4), mira = new THREE.Vector3(b.x, 1.6 + s * 2, b.z + s * 20);
   const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z;
   camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
@@ -4157,6 +4206,240 @@ function animEscape(dt) {
   while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg === 1) mundo.fuegos(3); E.msg++; }
   if (E.t > 8.2) { mvdEsc = null; }
 }
+// ================= v13: EL REFUGIO, LAS NOCHES, LA HISTORIA POR DÍAS Y EL SIGILO =================
+// Todo lo nuevo del modo vive acá; el resto del juego solo llama a estos ganchos (simRefugio, alAnochecer, alAmanecer, usarRefugio…).
+const refNuevo = () => ({ catre: 0, banco: 0, radio: 0, huerta: 0, barricada: 0, barrHP: 0, cosecha: 0, hordas: 0, diaBono: 1, partes: [] });
+let mvdHorda = null, mvdHeli = null, mvdNocheT = null, agachado = false, agachK = 0, ruidoJ = 0, pasosT = 0, mvdWalterT = 0;
+const heli13 = crearHelicoptero(scene), bengala13 = crearBengala(scene);
+const LG13 = () => mvd.locales.find(l => l.id === 'garaje');
+const puertaRefugio = new THREE.Vector3(); // afuera de la cortina, donde pega la horda
+{ const G = LG13(); puertaRefugio.set(0, 0, -G.p / 2 - 0.9).applyMatrix4(G.M); const p = mvd.aMundo(-7.6, 14); mvd.cosas.push({ id: 'bengala13', tipo: 'bengala', p, y: mvd.sueloEn(p.x, p.z) + 0.9, abierto: false, visible: false }); }
+function nivelesVis(R) { const f = R.ref; return { catre: f.catre, banco: f.banco, radio: f.radio - 1, huerta: f.huerta, barricada: f.barricada }; }
+function refrescarRefugio() { if (mvdRun && mvdRun.ref) mvd.refugio.poner(nivelesVis(mvdRun)); }
+const enRefugio = () => mvd.adentroDe(J.pos.x, J.pos.z) === LG13();
+const vecinosEnRefugio = R => Object.keys(VECINOS).filter(id => ((R.gente || {})[id] || {}).refugio);
+function capMVD(R) { const f = R.ref; if (!f.radio) return 0; if (!R.bengala) return 1; if (f.radio < 2) return 2; return 3; }
+
+// ---- la historia por días: el objetivo de la brújula ----
+function objetivoHistoria(R) {
+  const dia = diasDe(R.t), noche = nocheDe(R.t), cap = capMVD(R), G = LG13();
+  if (mvdHeli) return { txt: mvdHeli.fase === 'llega' ? '¡Subí a la escalera del helicóptero!' : `Aguantá en la plazoleta: el helicóptero llega en ${Math.max(0, Math.ceil(60 - mvdHeli.t))} s`, p: mvd.cosas.find(q => q.id === 'bengala13').p };
+  if (mvdHorda && mvdHorda.vivos > 0) return { txt: R.ref.barricada ? `Defendé la cortina del garaje · barricada ${Math.max(0, Math.round(R.ref.barrHP / BARR_HP[R.ref.barricada] * 100))}% · quedan ${mvdHorda.vivos}` : `¡La horda viene por vos! Quedan ${mvdHorda.vivos}`, p: puertaRefugio };
+  if (cap === 0) return { txt: 'Arreglá la radio del garaje (2 🪵 de chatarra)', p: G.centro };
+  if (cap === 1) { const c = mvd.cosas.find(q => q.botin === 'bengala'); return { txt: 'Conseguí una bengala roja en el depósito aduanero', p: c && c.p }; }
+  if (cap === 2) return { txt: 'Poné la antena en la radio del garaje para hablar con el Comando', p: G.centro };
+  if (dia < 5 || (dia === 5 && noche)) { const falta = Math.max(0, (4 * MVD_CICLO + MVD_NOCHE) - R.t); return { txt: `Sobreviví hasta el amanecer del día 5 · faltan ${Math.floor(falta / 60)}:${String(Math.floor(falta % 60)).padStart(2, '0')}`, p: null }; }
+  if (!R.heliPerdido) return { txt: '¡Prendé la bengala en la fuente de la Plazoleta Yi!', p: mvd.cosas.find(q => q.id === 'bengala13').p };
+  return { txt: R.piezas.length >= 3 ? '¡Al furgón del Flaco, portón norte!' : `El helicóptero se fue. Juntá las piezas del furgón (${R.piezas.length}/3) o hacé fuerte el refugio`, p: R.piezas.length >= 3 ? mvd.bote.p : null };
+}
+
+// ---- las noches ----
+function alAnochecer(R, silencio) {
+  const dia = diasDe(R.t), tipo = tipoNoche(dia), N = NOCHES[tipo];
+  mvdNocheT = tipo;
+  if (N.clima) { eventoOla = N.clima; clima.set(N.clima, J.pos); climaT = 0; if (N.clima === 'apagon') { mvd.apagon(true); if (!silencio) sonido.apagon(); } else if (!silencio) sonido.trueno(); }
+  if (N.horda && !(R.hordaHecha || []).includes(dia)) mvdHorda = { dia, t: silencio ? 6 : 14, n: N.horda + Math.max(0, dia - 5) * 3, salieron: 0, vivos: 0, lista: [] };
+  if (!silencio) mensaje(N.nombre, `Noche ${dia}. ${N.sub}`, true, 2.6);
+}
+function finNoche() {
+  if (eventoOla) { eventoOla = null; clima.set(null, J.pos); } mvd.apagon(false); mvdNocheT = null;
+}
+function alAmanecer(R) {
+  finNoche();
+  const dia = diasDe(R.t), f = R.ref; if (f.diaBono >= dia) return; f.diaBono = dia;
+  // lo que dejan la huerta y los vecinos cada mañana
+  const V = vecinosEnRefugio(R), dejo = [];
+  if (f.huerta) { const n = f.huerta * (V.includes('silvia') ? 2 : 1); f.cosecha = Math.min(8, f.cosecha + n); dejo.push(`la huerta dio ${n} 🥬`); }
+  if (V.includes('marta')) { R.mates++; dejo.push('Marta: +1 🧉'); }
+  if (V.includes('nati')) { lanzN.petardo = Math.min(LANZ.petardo.max + 2, lanzN.petardo + 2); dejo.push('Nati: +2 petardos'); }
+  if (V.includes('hacha')) { lanzN.molotov = Math.min(LANZ.molotov.max + 2, lanzN.molotov + 1); dejo.push('El Hacha: +1 molotov'); }
+  if (V.includes('walter')) { vallasN += 2; dejo.push('Walter: +2 🪵'); }
+  if (f.barricada && f.barrHP < BARR_HP[f.barricada] && V.length) { f.barrHP = Math.min(BARR_HP[f.barricada], f.barrHP + 120 * V.length); dejo.push('arreglaron la barricada'); }
+  hudLanz();
+  if (dejo.length) setTimeout(() => { if (modoMVD && estado === 'jugando') aviso('🏚 En el refugio: ' + dejo.join(' · ')); }, 2600);
+  if (f.radio && !f.partes.includes(dia)) setTimeout(() => { if (modoMVD && estado === 'jugando') { aviso('📻 Hay parte nuevo en la radio del garaje'); sonido.radio(); } }, 5200);
+  if (dia === 5 && capMVD(R) === 3) setTimeout(() => { if (modoMVD && estado === 'jugando') mensaje('Día 5', '¡Hoy baja el helicóptero! Bengala en la fuente de la Plazoleta Yi', false, 3); }, 2400);
+}
+
+// ---- la horda: sale por las dos puntas de Ciudadela y va derecho a la cortina del garaje ----
+const TIPOS_HORDA = dia => { const r = Math.random(); return r < 0.12 ? 'explosivo' : r < 0.22 ? 'griton' : r < 0.32 && dia >= 4 ? 'escupidor' : r < 0.55 ? 'corredor' : 'normal'; };
+function simHorda(R, dt) {
+  const H = mvdHorda; if (!H) return;
+  if (H.salieron < H.n && (H.t -= dt) <= 0) {
+    H.t = 1.1 + Math.random() * 0.8;
+    if (H.salieron === 0) { mensaje('¡La horda!', R.ref.barricada ? 'Van para la cortina del garaje. Defendela desde adentro' : 'No tenés barricada: vienen por vos', true, 2.4); sonido.oleada(); sonido.rugido && sonido.rugido(0.6); }
+    let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
+    // tope de 50 en pantalla (iPhone): si está lleno, la horda reemplaza a un dormido lejano que no se ve
+    if (vivos >= 50) { let mejor = -1, md = 40 * 40; for (let i = 0; i < zombis.length; i++) { const z = zombis[i]; if (!z.vivo || z.horda || z.T.jefe || z.alerta > 0) continue; const d = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2; if (d > md && !enVistaMVD(z.g.position.x, z.g.position.z)) { md = d; mejor = i; } } if (mejor >= 0) { quitarZombi(mejor); vivos--; } }
+    if (vivos < 50) {
+      const G = LG13(), lado = H.salieron % 2 ? 1 : -1, base = puertaRefugio, cand = [];
+      for (let k = 0; k < 6; k++) { const x = base.x + lado * (34 + Math.random() * 14), z = base.z + (Math.random() - 0.5) * 4; if (!enVistaMVD(x, z) || (x - J.pos.x) ** 2 + (z - J.pos.z) ** 2 > 40 * 40) cand.push([x, z]); }
+      for (const [x, zz] of cand) { const q = puntoLibre(x, zz); if (!q || !posValida(q[0], q[1])) continue;
+        const z = spawnEn(TIPOS_HORDA(H.dia), q[0], q[1], { lugar: 'barrio', alerta: 9 }); if (!z) break;
+        z.despierto = true; z.horda = true; z.velMult = 1; z.alObj = R.ref.barricada > 0 && R.ref.barrHP > 0; H.lista.push(z); H.salieron++; break; }
+      void G;
+    }
+  }
+  let vivos = 0; for (const z of H.lista) if (z.vivo) { vivos++; z.alerta = Math.max(z.alerta, 4); z.despierto = true; }
+  H.vivos = vivos + (H.n - H.salieron);
+  // la barricada: OBJ es la cortina; los de la horda le pegan hasta romperla
+  const conBarr = R.ref.barricada > 0 && R.ref.barrHP > 0;
+  /* la vida del OBJ se toma de la barricada al activarlo (no se hereda de otro uso del OBJ) */ OBJ.activo = conBarr && vivos > 0; if (!OBJ.activo) H.objOn = false; else if (!H.objOn) { H.objOn = true; OBJ.vida = R.ref.barrHP; OBJ.golpeT = -9; } if (OBJ.activo) { OBJ.x = puertaRefugio.x; OBJ.z = puertaRefugio.z; OBJ.r = 0.9; OBJ.caja = null; OBJ.k = 1; OBJ.vidaMax = BARR_HP[R.ref.barricada]; if (OBJ.vida !== R.ref.barrHP && OBJ.vida < R.ref.barrHP) R.ref.barrHP = Math.max(0, OBJ.vida); OBJ.vida = R.ref.barrHP; }
+  if (R.ref.barricada > 0 && R.ref.barrHP <= 0 && !H.rota) { H.rota = true; OBJ.activo = false; H.objOn = false; for (const z of H.lista) z.alObj = false; mensaje('¡Rompieron la barricada!', 'Están entrando al garaje', true, 2.2); sonido.portazo(); shake = Math.max(shake, 0.5); }
+  // Walter defiende la cortina con la escopeta
+  if (vecinosEnRefugio(R).includes('walter') && (mvdWalterT -= dt) <= 0) {
+    for (const z of H.lista) { if (!z.vivo) continue; const dx = z.g.position.x - puertaRefugio.x, dz = z.g.position.z - puertaRefugio.z, d2 = dx * dx + dz * dz;
+      if (d2 < 9 * 9) { const dl = Math.sqrt(d2) || 1, p0 = pesos; herir(z, 70, Math.random() < 0.3, { x: dx / dl, y: 0, z: dz / dl }, 2); pesos = p0; sonido.escopeta(); gente.disparo('walter', z.g.position.x, z.g.position.z); mvdWalterT = 1.4; break; } }
+  }
+  if (H.salieron >= H.n && vivos === 0) {
+    (R.hordaHecha = R.hordaHecha || []).push(H.dia); R.ref.hordas++; OBJ.activo = false; mvdHorda = null;
+    pesos += 60; vallasN += 2; R.pesos = pesos; hudLanz(); mensaje('¡Aguantaste la horda!', '+$60 y 2 🪵 de chatarra que dejaron tirada' + (R.ref.barricada ? ` · barricada al ${Math.round(R.ref.barrHP / BARR_HP[R.ref.barricada] * 100)}%` : ''), false, 2.6); sonido.victoria(); guardarMVD();
+  }
+}
+
+// ---- el refugio: cada puesto abre su panel (reusa la pantalla del trueque) ----
+let refAbierto = null, refLinea = '';
+function cobrarRef(o) { if (pesos < (o.p || 0) || vallasN < (o.m || 0)) return false; pesos -= o.p || 0; vallasN -= o.m || 0; mvdRun.pesos = pesos; return true; }
+function dormir() {
+  const R = mvdRun, noche = nocheDe(R.t);
+  for (const z of zombis) if (z.vivo && z.despierto && (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2 < 22 * 22) { refLinea = 'No podés dormir con finados despiertos tan cerca. Primero limpiá la zona.'; return false; }
+  if (mvdHorda) { refLinea = 'Con la horda en la calle no se duerme. Aguantá la noche.'; return false; }
+  const antes = R.t, base = Math.floor(R.t / MVD_CICLO) * MVD_CICLO;
+  R.t = noche ? base + MVD_NOCHE + 1 : base + MVD_CICLO + 1; // de noche, hasta que amanece; de día, hasta que cae la noche
+  const V = vecinosEnRefugio(R), lleno = R.ref.catre >= 1 || V.includes('iglesias');
+  J.vida = lleno ? J.vidaMax : Math.min(J.vidaMax, J.vida + J.vidaMax * 0.6); if (V.includes('iglesias')) J.blindaje = Math.min(100, J.blindaje + 25);
+  // sin barricada, de noche, alguno se puede meter mientras dormís
+  if (noche && !R.ref.barricada && Math.random() < 0.5) setTimeout(() => { if (!modoMVD || estado !== 'jugando') return; const G = LG13(); for (let k = 0; k < 2; k++) { const q = puntoLibre(puertaRefugio.x + (Math.random() - 0.5) * 2, puertaRefugio.z); if (q) { const z = spawnEn('normal', q[0], q[1], { alerta: 9 }); if (z) { z.despierto = true; z.velMult = 1; } } } void G; mensaje('¡Te despertaron!', 'Se metió uno por la cortina. Sin barricada no se duerme tranquilo', true, 2.2); }, 1800);
+  const f = $('fundido'); f.className = ''; void f.offsetWidth; f.className = noche ? 'dia' : 'noche';
+  mensaje(noche ? 'Dormiste hasta que amaneció' : 'Dormiste una siesta larga', `${Math.round((R.t - antes) / 10) } horas de sueño · ${lleno ? 'vida llena' : '+60% de vida'} · partida guardada`, false, 2.4);
+  sonido.despertar(); return true;
+}
+function abrirRefugio(k) {
+  const R = mvdRun, f = R.ref; refAbierto = k;
+  if (estado === 'jugando') { estado = 'pausa'; soltarControles(); if (document.pointerLockElement) document.exitPointerLock(); }
+  const of = [], V = vecinosEnRefugio(R), dia = diasDe(R.t), noche = nocheDe(R.t);
+  const mejora = (lista, nivel, al) => { const o = lista[nivel]; if (o) of.push({ t: o.t, p: o.p, m: o.m, f: () => { al(); sonido.madera ? sonido.madera() : sonido.clic(); refrescarRefugio(); } }); };
+  let titulo = 'El refugio', linea = '';
+  if (k === 'catre') {
+    titulo = '🛏 El catre'; linea = V.length ? `En el garaje viven: ${V.map(id => gente.get(id).def.nombre).join(', ')}. ${V.map(id => VECINOS[id].aporta).join(' · ')}.` : 'Tu rincón en el garaje del Pocho. Si traés vecinos, cada mañana aportan algo.';
+    of.push({ t: noche ? '😴 Dormir hasta que amanezca (guarda la partida)' : '😴 Dormir hasta la noche (guarda la partida)', p: 0, f: () => { if (dormir()) { guardarMVD(); refAbierto = null; seguir(); return 'cerrar'; } } });
+    mejora(MEJORAS_REF.catre, f.catre, () => { f.catre++; });
+  } else if (k === 'banco') {
+    titulo = '🔧 El banco de trabajo'; linea = 'Chatarra, grappa y paciencia. Lo que armes acá es tuyo' + (f.banco ? ' (la prensa abarata las balas).' : '.');
+    for (const r of RECETAS) {
+      if (r.n1 && !f.banco) continue; if (r.unico && R.silenciador) { of.push({ t: r.t, no: true }); continue; }
+      const m = r.mPrensa && f.banco ? r.mPrensa : r.m;
+      of.push({ t: r.t, p: r.p, m, f: () => {
+        if (r.id === 'molotov') lanzN.molotov = Math.min(LANZ.molotov.max + 2, lanzN.molotov + 2);
+        if (r.id === 'petardos') lanzN.petardo = Math.min(LANZ.petardo.max + 2, lanzN.petardo + 3);
+        if (r.id === 'balas') darBalas(2);
+        if (r.id === 'botiquin') R.mates++;
+        if (r.id === 'silenciador') { R.silenciador = true; aviso('🔇 La pistola ahora casi no hace ruido'); }
+        if (r.id === 'trampa') { lanzN.petardo = Math.min(LANZ.petardo.max + 2, lanzN.petardo + 2); R.trampas = (R.trampas || 0) + 1; }
+        sonido.recarga(); } });
+    }
+    mejora(MEJORAS_REF.banco, f.banco, () => { f.banco++; });
+  } else if (k === 'radio') {
+    titulo = '📻 La radio';
+    if (!f.radio) linea = 'La radio a válvulas del Pocho. No prende: le faltan cables y una pila de auto. Con un poco de chatarra la revivís.';
+    else { const i = Math.min(dia, 6) - 1; linea = RADIO_DIAS[i]; if (!f.partes.includes(dia)) { f.partes.push(dia); sonido.estatica(); }
+      const tn = tipoNoche(dia + (noche ? 0 : 1)); if (f.radio >= 2) linea += `  — Pronóstico del Comando para la próxima noche: ${NOCHES[tn].nombre.toLowerCase()}.`; }
+    mejora(MEJORAS_REF.radio, f.radio, () => { f.radio++; if (f.radio === 1) { mensaje('¡La radio anda!', 'Escuchala: hay una salida que no es el furgón', false, 2.4); sonido.radio(); } else { mensaje('Antena arriba', 'El Comando te tiene anotado: día 5 al amanecer, Plazoleta Yi', false, 2.6); sonido.objetivo(); } });
+    if (f.radio >= 2 && dia >= 6 && !noche) {
+      const ok = f.barricada >= 3 && f.huerta >= 1 && V.length >= 2;
+      of.push({ t: '🏚 Decirle al Comando que el barrio se queda y resiste', nota: ok ? '' : 'necesitás barricada de rejas, huerta y 2 vecinos', no: !ok, p: 0, f: () => { refAbierto = null; ganarMVD('resistir'); return 'cerrar'; } });
+    }
+  } else if (k === 'huerta') {
+    titulo = '🥬 La huerta'; linea = !f.huerta ? 'Dos cajones de palet con tierra negra y una lámpara de cultivo. Falta sembrar.' : `Lechuga, acelga y tomate. Cada mañana da ${f.huerta * (V.includes('silvia') ? 2 : 1)} 🥬. Para cosechar: ${f.cosecha}.`;
+    if (f.cosecha > 0) of.push({ t: `🥬 Cosechar ${f.cosecha} (cada una: +1 🧉 y +15 de vida)`, p: 0, f: () => { R.mates += f.cosecha; J.vida = Math.min(J.vidaMax, J.vida + 15 * f.cosecha); f.cosecha = 0; sonido.plata(); } });
+    mejora(MEJORAS_REF.huerta, f.huerta, () => { f.huerta++; if (f.huerta === 1) f.cosecha++; });
+  } else if (k === 'barricada') {
+    const max = BARR_HP[f.barricada]; titulo = '🧱 La barricada de la cortina';
+    linea = !f.barricada ? 'La cortina del garaje sola no para a nadie. Tapiala antes de la noche 3: viene una horda.' : `Aguante ${Math.round(f.barrHP)} / ${max}. ${mvdHorda ? '¡La están golpeando!' : 'Las hordas le pegan acá; vos defendela desde adentro.'}`;
+    if (f.barricada && f.barrHP < max) of.push({ t: '🔨 Reforzar lo roto (vuelve al 100%)', m: 1, p: 0, f: () => { f.barrHP = max; if (OBJ.activo) OBJ.vida = max; if (mvdHorda) { mvdHorda.rota = false; for (const z of mvdHorda.lista) if (z.vivo) z.alObj = true; } } });
+    mejora(MEJORAS_REF.barricada, f.barricada, () => { f.barricada++; f.barrHP = BARR_HP[f.barricada]; });
+  }
+  $('tq-titulo').textContent = titulo; $('tq-linea').textContent = refLinea || linea; refLinea = '';
+  $('tq-plata').textContent = `Tenés $ ${pesos} · 🪵 chatarra ${vallasN} · 🧉 ${R.mates} · día ${dia}${noche ? ' (noche)' : ''}`;
+  const box = $('tq-ofertas'); box.innerHTML = '';
+  for (const o of of) {
+    const b = document.createElement('button'); b.className = 'sec'; const ok = !o.no && pesos >= (o.p || 0) && vallasN >= (o.m || 0);
+    b.textContent = o.t + (o.no && !o.nota ? ' · (ya lo tenés)' : '') + (o.nota ? ` · ${o.nota}` : '') + (!o.no && o.p ? ` · $${o.p}` : '') + (!o.no && o.m ? ` · ${o.m} 🪵` : ''); b.disabled = !ok;
+    b.onclick = e => { e.preventDefault(); if (!ok) return; if (!cobrarRef(o)) return; const r = o.f(); hudLanz(); guardarMVD(); hud(); if (r === 'cerrar') return; if (refAbierto) abrirRefugio(refAbierto); };
+    box.appendChild(b);
+  }
+  $('b-tq-volver').textContent = 'Listo';
+  mostrar('trueque');
+}
+
+// ---- los vecinos: invitarlos al refugio (opción extra en la charla) y ubicarlos adentro ----
+function opcionRefugio(n, E) {
+  const V = VECINOS[n.id]; if (!V || E.refugio || !V.cuando(E) || !mvdRun.ref) return null;
+  return { t: '🏚 ' + V.invita, nota: V.aporta, f: () => { E.refugio = true; E.rep += 1; aviso('🏚 ' + n.def.nombre + ' se muda al garaje del Pocho'); sonido.objetivo(); for (const id of [n.id, ...(V.con || [])]) { const q = gente.get(id); if (q) q.enRefugio = false; } genteT = 0; return V.si; } };
+}
+function ubicarEnRefugio(n, k) {
+  const G = LG13(), [x, z, ry] = LUGARES_VECINOS[k % LUGARES_VECINOS.length];
+  const p = new THREE.Vector3(x, 0, z).applyMatrix4(G.M), q = new THREE.Vector3(x - Math.sin(ry), 0, z - Math.cos(ry)).applyMatrix4(G.M);
+  n.p.set(p.x, 0, p.z); n.y = mvd.sueloEn(p.x, p.z); n.yaw = Math.atan2(q.x - p.x, q.z - p.z); n.yaw0 = n.yaw; n.enRefugio = true;
+  if (!n.donde0) n.donde0 = n.def.donde; n.def.donde = { local: 'garaje', x, z, ry };
+  if (n.pose === 'herida' || n.pose === 'mostrador' || n.pose === 'botella' || n.pose === 'asustado' || n.pose === 'apoyado') n.pose = 'parado';
+  n.apunta = 0;
+  const c = mvd.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = G; }
+}
+function refugioGente(R) { // corre adentro de simGente: muda a los que dijeron que sí
+  let k = 0;
+  for (const id of Object.keys(VECINOS)) { const E = (R.gente || {})[id]; if (!E || !E.refugio) continue;
+    for (const nid of [id, ...(VECINOS[id].con || [])]) { const n = gente.get(nid); if (!n) continue; if (!n.enRefugio) ubicarEnRefugio(n, k); n.visible = true; k++; const c = mvd.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === nid); if (c) c.visible = true; } }
+}
+
+// ---- el helicóptero: bengala en la fuente, 60 s de aguante y la escalera ----
+function prenderBengala(c) {
+  const R = mvdRun; if (mvdHeli) return;
+  mvdHeli = { t: 0, fase: 'aguante', olaT: 2, sale: 0, x: c.p.x, z: c.p.z };
+  bengala13.g.position.set(c.p.x, mvd.sueloEn(c.p.x, c.p.z), c.p.z); bengala13.g.visible = true;
+  c.abierto = true; mvd.refrescar(tiempo); sonido.bengala(); oir(c.p.x, c.p.z, 70);
+  mensaje('¡Bengala prendida!', 'Toda la plazoleta la vio. Los vivos… y los otros. Aguantá 60 segundos', true, 2.8);
+  for (const z of zombis) if (z.vivo && (z.g.position.x - c.p.x) ** 2 + (z.g.position.z - c.p.z) ** 2 < 45 * 45) { z.despierto = true; z.tirado = false; z.alerta = 9; z.velMult = 1; }
+  void R;
+}
+function simHeli(R, dt) {
+  const H = mvdHeli; if (!H) return;
+  H.t += dt;
+  if (bengala13.g.visible) { const b = bengala13.g.position; if (Math.random() < 0.6) ef.llama(b.x, b.y + 0.45, b.z); if (Math.random() < 0.25) ef.humoColor(b.x, b.y + 0.6, b.z, 1, 1.0, 0.25, 0.2, 1.2); bengala13.brillo.material.opacity = 0.28 + Math.random() * 0.18; }
+  if (H.fase === 'aguante') {
+    if ((H.olaT -= dt) <= 0 && H.t < 52) { H.olaT = 5.5; let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
+      for (let k = 0; k < 3 && vivos + k < 50; k++) { const a = Math.random() * 6.28, q = puntoLibre(H.x + Math.cos(a) * 26, H.z + Math.sin(a) * 18); if (q && posValida(q[0], q[1])) { const z = spawnEn(TIPOS_HORDA(6), q[0], q[1], { lugar: 'barrio', alerta: 9 }); if (z) { z.despierto = true; z.velMult = 1; } } } }
+    if (H.t > 48 && !heli13.g.visible) { heli13.g.visible = true; sonido.helicoptero(); aviso('🚁 ¡Se oye el helicóptero!'); }
+    if (H.t >= 60) { H.fase = 'llega'; mensaje('¡Bajó la escalera!', 'Corré a la fuente y subí', false, 2.2); }
+  }
+  if (heli13.g.visible) {
+    const k = Math.min(1, Math.max(0, (H.t - 48) / 12)), s = k * k * (3 - 2 * k), y0 = mvd.sueloEn(H.x, H.z);
+    heli13.g.position.set(H.x + 2, y0 + 60 - s * 52, H.z + 70 - s * 70); heli13.g.rotation.set(0.12 * (1 - s), Math.PI, 0.05 * Math.sin(tiempo * 0.7));
+    heli13.animar(dt, tiempo); if ((H.sonT = (H.sonT || 0) - dt) <= 0) { H.sonT = 3; sonido.helicoptero(); }
+  }
+  if (H.fase === 'llega' && (J.pos.x - H.x - 2) ** 2 + (J.pos.z - H.z) ** 2 < 4.5 * 4.5) { H.fase = 'sube'; ganarMVD('heli'); }
+  // si te alejás demasiado, el helicóptero se va sin vos
+  if (H.fase !== 'sube' && H.t > 20 && (J.pos.x - H.x) ** 2 + (J.pos.z - H.z) ** 2 > 60 * 60) { mvdHeli = null; heli13.g.visible = false; bengala13.g.visible = false; R.heliPerdido = true; mensaje('El helicóptero se fue', 'No te vio en la plazoleta. Queda el furgón… o quedarse', true, 3); guardarMVD(); }
+}
+
+// ---- sigilo: agacharse, el ruido que hacés y el remate por la espalda ----
+function sigiloK(z, noche) { // multiplica la distancia a la que te ven
+  let k = 1; if (agachK > 0.5) k *= 0.5; if (eventoOla === 'apagon') k *= 0.7; else if (eventoOla === 'temporal') k *= 0.8;
+  const fx = Math.sin(z.g.rotation.y), fz = Math.cos(z.g.rotation.y), dx = J.pos.x - z.g.position.x, dz = J.pos.z - z.g.position.z, d = Math.hypot(dx, dz) || 1;
+  if ((fx * dx + fz * dz) / d < -0.2) k *= 0.55; // a la espalda ve poco
+  void noche; return k;
+}
+function agachar(v) { if (!modoMVD || estado !== 'jugando') v = false; agachado = v === undefined ? !agachado : v; $('b-agachar') && $('b-agachar').classList.toggle('on', agachado); }
+function simSigilo(dt) {
+  agachK += ((agachado ? 1 : 0) - agachK) * Math.min(1, dt * 9);
+  ruidoJ = Math.max(0, ruidoJ - dt * 18);
+  // correr hace ruido (pasos); caminar casi nada; agachado, nada
+  if (J.mov > 0.9 && !agachado && (pasosT -= dt) <= 0) { pasosT = 0.45; oir(J.pos.x, J.pos.z, 10); }
+}
+function rematarSigilo(z) { // golpe cuerpo a cuerpo a uno que no te vio, agachado: muere sin ruido
+  return modoMVD && agachK > 0.5 && !z.despierto && !z.T.jefe;
+}
+
 // ---- HUD: brújula, mapita, inventario ----
 const PUNTOS_C = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 $('mvd-hud').classList.toggle('tactil', movil);
@@ -4171,7 +4454,7 @@ function hudMVD(l, zn, noche) {
   for (const c of mvd.cosas) if ((c.tipo === 'secreto' && R.pistas.includes(c.s) && !c.abierto) || (c.tipo === 'mision' && c.visible && !c.abierto) || (c.tipo === 'npc' && MISIONES.some(q => q.npc === c.npc.id && R.misiones[q.id] === 'encontrado'))) marca(c.p, 'pieza');
   if (R.radio) for (const c of mvd.cosas) if (c.tipo === 'cont' && c.botin.startsWith('pieza:') && !c.abierto) marca(c.p, 'pieza');
   $('mvd-cinta').innerHTML = html;
-  $('mvd-inv').innerHTML = `<span>🧉 ${R.mates}</span><span>🪵 ${vallasN}</span><span>🗝 ${R.piezas.length}/3</span><span>📜 ${R.notas.length}/${NOTAS.length}</span><span>✦ ${R.secretos.length}/${SECRETOS.length}</span><span class="${noche ? 'noche' : ''}">${noche ? '🌙 Noche' : '☀️ Día'} ${diasDe(R.t)}</span>`;
+  $('mvd-inv').innerHTML = `<span>🧉 ${R.mates}</span><span>🪵 ${vallasN}</span><span>🗝 ${R.piezas.length}/3</span><span>📜 ${R.notas.length}/${NOTAS.length}</span><span>✦ ${R.secretos.length}/${SECRETOS.length}</span><span class="${noche ? 'noche' : ''}">${noche ? '🌙 Noche' : '☀️ Día'} ${diasDe(R.t)}</span>${R.bengala ? '<span>🧨 bengala</span>' : ''}<span class="ruido r${ruidoJ > 30 ? 3 : ruidoJ > 11 ? 2 : ruidoJ > 2 ? 1 : 0}">${agachado ? '🥷' : '🔊'} ${'▮'.repeat(ruidoJ > 30 ? 3 : ruidoJ > 11 ? 2 : ruidoJ > 2 ? 1 : 0)}${'▯'.repeat(3 - (ruidoJ > 30 ? 3 : ruidoJ > 11 ? 2 : ruidoJ > 2 ? 1 : 0))}</span>`; // v13: medidor de ruido
   if (!mapaG) return;
   const g = mapaG, W = mapaCv.width, E = W / 110, cs = Math.cos(yaw), sn = Math.sin(yaw);
   const pt = (x, z) => { const dx = x - J.pos.x, dz = z - J.pos.z; return [W / 2 + (dx * cs - dz * sn) * E, W / 2 + (dx * sn + dz * cs) * E]; };
@@ -4185,7 +4468,8 @@ function hudMVD(l, zn, noche) {
     if (todo || rv.includes('refuerzos') || rv.includes('alcan')) { g.strokeStyle = 'rgba(255,140,60,0.9)'; g.lineWidth = 1.5; for (const q of mvd.refuerzos) { const [x, y] = pt(q.x, q.z); g.beginPath(); g.arc(x, y, q.tipo === 'alcantarilla' ? 3.5 : 5, 0, 6.3); g.stroke(); } }
     if (rv.includes('valija')) { const c = mvd.cosas.find(q => q.id === 'alijo2'); if (c && !c.abierto) { const [x, y] = pt(c.p.x, c.p.z); g.strokeStyle = '#ffd040'; g.lineWidth = 2; g.strokeRect(x - 4, y - 4, 8, 8); } } }
   g.fillStyle = 'rgba(200,190,170,0.7)'; for (const L of mvd.locales) { const [x, y] = pt(L.centro.x, L.centro.z); g.fillRect(x - 4, y - 4, 8, 8); }
-  for (const c of mvd.cosas) { if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'secreto' && !R.pistas.includes(c.s)) continue; const [x, y] = pt(c.p.x, c.p.z), k = c.tipo === 'npc' ? 5 : 3; g.fillStyle = c.tipo === 'bote' ? '#ff4a3a' : c.tipo === 'npc' ? '#40e0ff' : c.tipo === 'secreto' ? '#50ff80' : c.tipo === 'nota' || c.tipo === 'mision' ? '#e8eef8' : (R.radio && (c.botin || '').startsWith('pieza:')) ? '#ffd040' : 'rgba(255,200,80,0.55)'; g.fillRect(x - k / 2, y - k / 2, k, k); }
+  { const G = LG13(), [x, y] = pt(G.centro.x, G.centro.z); g.fillStyle = '#5aff7a'; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x - 6, y); g.lineTo(x - 4, y); g.lineTo(x - 4, y + 5); g.lineTo(x + 4, y + 5); g.lineTo(x + 4, y); g.lineTo(x + 6, y); g.fill(); } // v13: el refugio
+  for (const c of mvd.cosas) { if (c.tipo === 'refugio') continue; if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'secreto' && !R.pistas.includes(c.s)) continue; const [x, y] = pt(c.p.x, c.p.z), k = c.tipo === 'npc' ? 5 : 3; g.fillStyle = c.tipo === 'bote' ? '#ff4a3a' : c.tipo === 'npc' ? '#40e0ff' : c.tipo === 'secreto' ? '#50ff80' : c.tipo === 'nota' || c.tipo === 'mision' ? '#e8eef8' : (R.radio && (c.botin || '').startsWith('pieza:')) ? '#ffd040' : 'rgba(255,200,80,0.55)'; g.fillRect(x - k / 2, y - k / 2, k, k); }
   g.fillStyle = '#ff3030'; for (const z of zombis) if (z.vivo) { const [x, y] = pt(z.g.position.x, z.g.position.z); g.fillRect(x - 1.5, y - 1.5, 3, 3); }
   g.restore(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(W / 2, W / 2 - 6); g.lineTo(W / 2 - 4, W / 2 + 4); g.lineTo(W / 2 + 4, W / 2 + 4); g.fill();
 }
@@ -4209,7 +4493,12 @@ clic('b-mvd-nueva', () => { const P = perfilMVD(); if (P.run && !confirm('¿Empe
 clic('b-mvd-notas', () => abrirNotas(-1, false));
 clic('b-mvd-volver', () => mostrar('inicio'));
 
-window.__rz = { mvdX: { gente, abrirDialogo: id => abrirDialogo(gente.get(id)), get dlg() { return dlgN ? dlgN.id : null; }, elegirDlg: i => { const b = $('dlg-ops').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, matarLocal(id) { for (const z of zombis.slice()) if (z.vivo && z.deLocal === id) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, modelo: id => modelos[id], get flashT() { return flashT; }, get tirosN() { return tirosN; }, insp: () => inspeccionar(), get inspT() { return inspT; }, recargar: () => recargar(), get rec() { return { t: recargaT, tot: recargaTotal }; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
+window.__rz = { mvdX: { gente, abrirDialogo: id => abrirDialogo(gente.get(id)), get dlg() { return dlgN ? dlgN.id : null; }, elegirDlg: i => { const b = $('dlg-ops').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, matarLocal(id) { for (const z of zombis.slice()) if (z.vivo && z.deLocal === id) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD(),
+    v13: { abrir: k => abrirRefugio(k), dormir, zRaw: () => zombis, get horda() { return mvdHorda && { n: mvdHorda.n, salieron: mvdHorda.salieron, vivos: mvdHorda.vivos, rota: !!mvdHorda.rota, obj: OBJ.activo, hp: mvdRun.ref.barrHP }; }, get heli() { return mvdHeli && { fase: mvdHeli.fase, t: mvdHeli.t }; },
+      agachar, get agachK() { return agachK; }, get ruido() { return ruidoJ; }, get noche() { return mvdNocheT; }, get oscuro() { return CLIMA.oscuro; }, get obj() { return $('mvd-obj').textContent; }, objetivo: () => objetivoHistoria(mvdRun).txt,
+      ofertas: () => [...$('tq-ofertas').children].map(b => ({ t: b.textContent, ok: !b.disabled })), elegir: i => { const b = $('tq-ofertas').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, cerrar: () => { tqC = null; refAbierto = null; seguir(); }, get linea() { return $('tq-linea').textContent; },
+      vecinos: () => vecinosEnRefugio(mvdRun), apurarHorda() { if (mvdHorda) mvdHorda.t = 0; }, matarHorda() { if (mvdHorda) { for (const z of mvdHorda.lista) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); mvdHorda.salieron = mvdHorda.n; } },
+      heliT(t) { if (mvdHeli) mvdHeli.t = t; }, get tipos() { const c = {}; for (const z of zombis) if (z.vivo) c[z.tipo] = (c[z.tipo] || 0) + 1; return c; }, puerta: () => ({ x: puertaRefugio.x, z: puertaRefugio.z }), get final() { return mvdEsc && mvdEsc.final; }, get chatarra() { return vallasN; }, set chatarra(v) { vallasN = v; }, get silenciador() { return !!mvdRun.silenciador; }, tiro(id) { tiene.add(id); if (armaSel !== id) elegirArma(id, true); cargador[id] = 9; cdArma = 0; disparar(); }, machetazo() { tiene.add('machete'); impactoMelee(A('machete')); } } }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, modelo: id => modelos[id], get flashT() { return flashT; }, get tirosN() { return tirosN; }, insp: () => inspeccionar(), get inspT() { return inspT; }, recargar: () => recargar(), get rec() { return { t: recargaT, tot: recargaTotal }; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
   /* v9 */ get culata() { return culataT; }, set mira(v) { apuntando = !!v; }, get mira() { return apuntando; }, get ads() { return adsK; }, get carga() { return { t: cargaT, lista: cargaLista }; }, get golpe() { return { ...golpeAct, paso: comboPaso, swingT, swingTot }; },
   ponerNivel(id, k, n) { (niveles[id] || (niveles[id] = {}))[k] = n; }, get fov() { return camera.fov; },
   get estado() { return estado; }, get oleada() { return oleada; }, set oleada(v) { oleada = v; }, get puntos() { return puntos; }, get bajas() { return bajas; },

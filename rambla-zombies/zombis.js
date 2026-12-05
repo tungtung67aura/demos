@@ -281,7 +281,8 @@ const PARTES = {
   onda: { geo: new THREE.TorusGeometry(0.2, 0.012, 4, 20), n: DET_N.onda, basic: true }
 };
 
-const GRUPO = ['caja', 'cilindro', 'esfera', 'pua', 'jiron', 'zapato'];
+// v13: solo las piezas de pocos vértices van juntas (cada instancia del grupo procesa los vértices de TODAS sus piezas: con zapato, esfera y cilindro adentro eran ~765 vértices por instancia y ~570 k por cuadro en el barrio)
+const GRUPO = ['caja', 'pua', 'jiron'];
 // MeshStandard + borde de luz de luna, para que la silueta se separe del fondo
 function materialZombi(seleccion = false) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, vertexColors: true });

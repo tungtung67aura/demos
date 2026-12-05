@@ -456,9 +456,14 @@ export function crearBarrio(ctx) {
 
   // ----- utilería de supervivencia: tachos, cables, faroles, basura, alcantarillas -----
   const tacho = (x, z, hex = 0x2a5a3a) => {
-    const M = Mw(x, z, rnd() * 1);
-    geo.push(caja(1.15, 1.15, 0.85, wx(x), PISO_B, wz(z), hex).applyMatrix4(new THREE.Matrix4().makeRotationY(rnd())));
-    bloqueW(x, z, 1.15, 0.85, 1.15);
+    // v13: contenedor de la IM (antes se rotaba alrededor del origen del mundo y terminaba a 2 km: no se veía y además
+    // inflaba la malla de la calle, que nunca se podía recortar por cámara). Cuerpo, tapa, ruedas, pedal y franja reflectiva.
+    const M = Mw(x, z, (rnd() - 0.5) * 0.5);
+    const g = [caja(1.7, 1.12, 1.05, 0, 0.2, 0, hex), caja(1.76, 0.07, 1.12, 0, 1.32, 0.02, 0x1c2a20), caja(1.7, 0.1, 0.03, 0, 0.95, -0.54, 0xe8e2c8),
+      caja(1.2, 0.05, 0.12, 0, 0.12, -0.6, 0x3a3a3a)];
+    for (const [qx, qz] of [[-0.7, -0.4], [0.7, -0.4], [-0.7, 0.4], [0.7, 0.4]]) g.push(caja(0.08, 0.2, 0.2, qx, 0, qz, 0x161616));
+    for (const q of g) geo.push(q.applyMatrix4(M));
+    bloqueW(x, z, 1.7, 1.05, 1.35);
   };
   for (const [x, z, h] of [[-32, -31, 0x2a5a3a], [-14.4, -30.6, 0x4a4a4a], [16, -31, 0x2a5a3a], [-32, 2, 0x3a3a3a], [16, 28, 0x2a5a3a], [32, 14, 0x4a4a48], [-42, 28, 0x2a5a3a], [8, -2, 0x3a3a3a]]) tacho(x, z, h);
 
@@ -680,6 +685,13 @@ export function crearBarrio(ctx) {
       if (!puntoCalle(x, z) || !libreDe(wx(x), wz(z), 1.3)) continue;
       addZ(x, z, rnd() < 0.2 ? 'corredor' : 'normal', rnd() < 0.15 ? 'tirado' : 'deambula', { dia, grupo: gx + ',' + gz }); k++;
     }
+  }
+  // v13: especiales sueltos de día, de a uno y desde cierto día (contra-juego: el gordo se revienta de lejos,
+  // al chillón se lo remata dormido antes de que grite, al escupidor se le corre de costado)
+  const ESPECIALES = [[31, 9.5, 'griton', 2], [-27, -36.2, 'explosivo', 2], [44, -33, 'griton', 3], [-24, -2, 'explosivo', 3], [13, 31.5, 'escupidor', 3], [-50, -2.5, 'escupidor', 4], [40, -3, 'explosivo', 4]];
+  for (const [gx, gz, tipo, dia] of ESPECIALES) {
+    for (let intentos = 0; intentos < 60; intentos++) { const a = rnd() * 6.28, r = 2.5 + rnd() * 2.5, x = gx + Math.cos(a) * r, z = gz + Math.sin(a) * r;
+      if (!puntoCalle(x, z) || !libreDe(wx(x), wz(z), 1.6)) continue; addZ(x, z, tipo, 'deambula', { dia, especial: true }); break; }
   }
   // --- sueltos: uno cada tanto por cada calle, lejos de todo lo demás ---
   const SUELTOS = { 1: 10, 2: 5, 3: 5, 4: 4 };
