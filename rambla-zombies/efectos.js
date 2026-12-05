@@ -53,6 +53,7 @@ export function crearEfectos(scene) {
   const fuego = new Particulas(scene, 180, { tam: 1.4, aditivo: true, gravedad: -2, roce: 2.5 });
   const babas = new Particulas(scene, 120, { tam: 0.16, aditivo: true, gravedad: 9, roce: 0.5 });
   const astillas = new Particulas(scene, 90, { tam: 0.07, aditivo: false, gravedad: 11, roce: 1.2 }); // madera, piedra, asfalto
+  const humoB = new Particulas(scene, 48, { tam: 0.32, aditivo: true, gravedad: -0.7, roce: 2.4 }); // v12: humito de boca de las armas
 
   // luz de explosión compartida (una sola, se reubica)
   const luz = new THREE.PointLight(0xff8a30, 0, 26, 1.5); scene.add(luz); let luzT = 0;
@@ -108,8 +109,9 @@ export function crearEfectos(scene) {
   // vainas que salta el arma (pool fijo, sin crear nada por tiro)
   const NV = 32, imV = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xc8a040, metalness: 0.7, roughness: 0.35 }), NV);
   imV.instanceMatrix.setUsage(THREE.DynamicDrawUsage); imV.frustumCulled = false; imV.count = NV; scene.add(imV);
+  const cLaton = new THREE.Color(1, 1, 1), cRojo = new THREE.Color(0.95, 0.12, 0.08); for (let i = 0; i < NV; i++) imV.setColorAt(i, cLaton); // v12: vainas de escopeta rojas
   const vP = new Float32Array(NV * 3), vV = new Float32Array(NV * 3), vT = new Float32Array(NV), vR = new Float32Array(NV), vQ = new Uint8Array(NV); let iVa = 0, vVivas = 0;
-  const cero4 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < NV; i++) imV.setMatrixAt(i, cero4); imV.visible = false;
+  const _eV = new THREE.Euler(); const cero4 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < NV; i++) imV.setMatrixAt(i, cero4); imV.visible = false;
   const ef = {
     // impacto contra metal/piedra: chispas + polvito
     // mat: true/'metal' chispas · 'madera' astillas · false/'piedra' polvo y cascotes
@@ -196,14 +198,18 @@ export function crearEfectos(scene) {
       }
     },
     alTocarGib: null, // (x, y, z, cab) cuando un pedazo toca el piso por primera vez
-    limpiar() { for (const pr of proy) { pr.vivo = false; pr.obj.visible = pr.sombra.visible = pr.aviso.visible = false; } for (const g of gibs) g.t = 0; chispas.limpiar(); humo.limpiar(); fuego.limpiar(); babas.limpiar(); astillas.limpiar(); },
+    limpiar() { humoB.limpiar(); for (const pr of proy) { pr.vivo = false; pr.obj.visible = pr.sombra.visible = pr.aviso.visible = false; } for (const g of gibs) g.t = 0; chispas.limpiar(); humo.limpiar(); fuego.limpiar(); babas.limpiar(); astillas.limpiar(); },
     get gibsActivos() { let n = 0; for (const g of gibs) if (g.t > 0) n++; return n; },
     gibsInfo() { return gibs.filter(g => g.t > 0).map(g => ({ cab: g.cab, x: g.p.x, y: g.p.y, z: g.p.z, quieto: g.quieto })); },
     get proyectiles() { return proy; },
     // colisionar(P, r, yPrev): saca el punto de autos/contenedores (lo pasa el juego)
     vaina(x, y, z, vx, vy, vz, grande) {
       const i = iVa; iVa = (iVa + 1) % NV; vP[i * 3] = x; vP[i * 3 + 1] = y; vP[i * 3 + 2] = z; vV[i * 3] = vx; vV[i * 3 + 1] = vy; vV[i * 3 + 2] = vz; vT[i] = 2.5; vR[i] = Math.random() * 6; vQ[i] = grande ? 2 : 1; vVivas = 1; imV.visible = true;
+      imV.setColorAt(i, grande === 'rojo' ? cRojo : cLaton); imV.instanceColor.needsUpdate = true;
     },
+    // v12: humo de la boca después del tiro (n bocanadas que suben y se abren) y chispitas del fogonazo
+    humoBoca(x, y, z, dx, dy, dz, n = 3, k = 1) { for (let i = 0; i < n; i++) { const f = 0.3 + Math.random() * 0.9; humoB.emitir(x + dx * 0.05 * i, y + dy * 0.05 * i, z + dz * 0.05 * i, dx * f + (Math.random() - .5) * 0.25, dy * f + 0.25 + Math.random() * 0.25, dz * f + (Math.random() - .5) * 0.25, 0.7 + Math.random() * 0.6, 0.16 * k, 0.15 * k, 0.14 * k); } },
+    chispaBoca(x, y, z, dx, dy, dz, n = 4) { for (let i = 0; i < n; i++) chispas.emitir(x, y, z, dx * (5 + Math.random() * 6) + (Math.random() - .5) * 2, dy * 5 + (Math.random() - .5) * 2, dz * (5 + Math.random() * 6) + (Math.random() - .5) * 2, 0.08 + Math.random() * 0.1, 1.6, 1.0, 0.4, -99); },
     get vainas() { let n = 0; for (let i = 0; i < NV; i++) n += vT[i] > 0; return n; },
     sim(dt, pisoEn, colisionar) {
       if (vVivas) { vVivas = 0; // vainas: caen, rebotan en el piso y desaparecen
@@ -212,11 +218,11 @@ export function crearEfectos(scene) {
           vT[i] -= dt; const k = i * 3; vV[k + 1] -= 12 * dt; vP[k] += vV[k] * dt; vP[k + 1] += vV[k + 1] * dt; vP[k + 2] += vV[k + 2] * dt; vR[i] += dt * 18 * Math.min(1, Math.abs(vV[k]) + Math.abs(vV[k + 2]));
           const yp = pisoEn(vP[k], vP[k + 2]) + 0.01; if (vP[k + 1] < yp) { vP[k + 1] = yp; vV[k + 1] = Math.abs(vV[k + 1]) * 0.3; vV[k] *= 0.5; vV[k + 2] *= 0.5; }
           const s = vT[i] > 0 ? vQ[i] * (vT[i] < 0.3 ? vT[i] / 0.3 : 1) : 0;
-          m4.compose(vs.set(vP[k], vP[k + 1], vP[k + 2]), q.setFromAxisAngle(Y, vR[i]), eje.set(s * (vQ[i] > 1 ? 1.6 : 1), s, s)); imV.setMatrixAt(i, m4);
+          m4.compose(vs.set(vP[k], vP[k + 1], vP[k + 2]), q.setFromEuler(_eV.set(vP[k + 1] > yp + 0.02 ? vR[i] * 0.8 : 0, vR[i], 0)), eje.set(s * (vQ[i] > 1 ? 1.6 : 1), s, s)); imV.setMatrixAt(i, m4);
         }
         imV.instanceMatrix.needsUpdate = true; imV.visible = vVivas > 0;
       }
-      chispas.sim(dt); humo.sim(dt); fuego.sim(dt); babas.sim(dt); astillas.sim(dt);
+      chispas.sim(dt); humo.sim(dt); fuego.sim(dt); babas.sim(dt); astillas.sim(dt); humoB.sim(dt);
       if (luzT > 0) { luzT -= dt; luz.intensity = Math.max(0, luzT / 0.35) * 160; } else luz.intensity = 0;
       for (const an of anillos) if (an.t > 0) { an.t -= dt; const k = 1 - an.t / 0.45; an.m.scale.setScalar(0.5 + k * an.r); an.m.material.opacity = (1 - k) * 0.8; if (an.t <= 0) an.m.visible = false; }
       let nb = 0, nc = 0, nt = 0;

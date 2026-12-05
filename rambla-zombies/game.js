@@ -3,7 +3,15 @@ import * as THREE from 'https://esm.sh/three@0.160.0';
 import { crearMundo, local, aMundo, piso, NM, brilloTex, muestras, PUERTO_I0, unir, CLIMA } from './world.js';
 import { crearFisica, rayoCaja, sacarPunto, adentro, crearGrillaDin, setPisoDe } from './fisica.js';
 import { ARMAS, crearModelos, MATS_MANO } from './armas.js';
-import { modeloArma, materialArmas, materialSkin, texturaPatron, brilloSkins, SKINS } from './armas-modelos.js'; // arte v8: modelos texturizados (null = usa el de armas.js)
+import { modeloArma, modeloPickup, materialArmas, materialSkin, texturaPatron, brilloSkins, SKINS } from './armas-modelos.js';
+import { modeloV12 } from './armas-v12.js'; // v12: arsenal de fuego reconstruido
+import { vestirZombi, atuendoLugar, OFICIO } from './zombis-arte.js';
+import { crearGente } from './gente.js'; // v12: la gente del barrio (animada, con el rig de los zombis)
+import { dialogo, estadoDe } from './dialogos.js';
+import { animar12 } from './vista12.js';
+import { crearRueda, categoriaDe, CATS } from './rueda.js'; // v12: rueda de armas estilo GTA
+import { crearIconos, iconoLanzable } from './iconos.js';
+import { RoomEnvironment } from 'https://esm.sh/three@0.160.0/examples/jsm/environments/RoomEnvironment.js'; // arte v8: modelos texturizados (null = usa el de armas.js)
 import { Horda, crearZombi, prepararZombi, animarZombi, TIPOS } from './zombis.js';
 import { iniciarAudio, sonido, volumen, musica } from './audio.js';
 import { crearEfectos } from './efectos.js';
@@ -54,18 +62,39 @@ const luzJugador = new THREE.PointLight(0xffd8a8, 3.5, 16, 1.5); camera.add(luzJ
 
 // arma en primera persona: escena aparte para que nunca atraviese paredes
 const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
-vmScene.add(new THREE.HemisphereLight(0xa0b0e0, 0x403020, 2.2));
+vmScene.add(new THREE.HemisphereLight(0xa0b0e0, 0x403020, 1.7)); // v12: menos relleno azul, el env map pone los reflejos
 const vmLuz = new THREE.DirectionalLight(0xffd8b0, 2.2); vmLuz.position.set(1, 2, 1); vmScene.add(vmLuz);
 const vmRelleno = new THREE.DirectionalLight(0x9ab4ff, 1.5); vmRelleno.position.set(-1.6, 0.7, 0.6); vmScene.add(vmRelleno); // luz de recorte fría del lado izquierdo: el arma no queda negra contra la noche
 const vmFlashLuz = new THREE.PointLight(0xffb050, 0, 3); vmFlashLuz.position.set(0.2, 0, -0.8); vmScene.add(vmFlashLuz);
 const soporte = new THREE.Group(); vmScene.add(soporte); soporte.scale.setScalar(0.8);
-const modelos = crearModelos(modeloArma);
+const modelos = crearModelos(id => modeloV12(id) || modeloArma(id));
+// v12: reflejos del arma (solo la escena del arma). Se generan cuando el navegador está libre, no en la carga (en equipos lentos son segundos)
+const envArma = () => { if (vmScene.environment) return; const pm = new THREE.PMREMGenerator(renderer); vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); };
+(window.requestIdleCallback || ((f, o) => setTimeout(f, 600)))(envArma, { timeout: 2500 });
 const texFlash = brilloTex('rgba(255,200,90,1)');
+// v12: texturas del fogonazo (lengua de costado y estrella de frente), pintadas una vez
+function texFogonazo(estrella) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
+  if (estrella) { for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2 + 0.3, l = 40 + (k % 2) * 18; const g = x.createLinearGradient(64, 64, 64 + Math.cos(a) * l, 64 + Math.sin(a) * l); g.addColorStop(0, 'rgba(255,240,200,1)'); g.addColorStop(1, 'rgba(255,120,20,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(64 + Math.cos(a + 1.4) * 9, 64 + Math.sin(a + 1.4) * 9); x.lineTo(64 + Math.cos(a) * l, 64 + Math.sin(a) * l); x.lineTo(64 + Math.cos(a - 1.4) * 9, 64 + Math.sin(a - 1.4) * 9); x.fill(); } }
+  else { for (let k = 0; k < 3; k++) { const w = 26 - k * 7, g = x.createLinearGradient(0, 128, 0, 0); g.addColorStop(0, 'rgba(255,250,220,1)'); g.addColorStop(0.35, 'rgba(255,190,80,0.9)'); g.addColorStop(1, 'rgba(255,90,10,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(64 - w, 128); x.quadraticCurveTo(64 - w * 1.4, 60, 64 + (k - 1) * 6, 4 + k * 10); x.quadraticCurveTo(64 + w * 1.4, 60, 64 + w, 128); x.fill(); } }
+  const g = x.createRadialGradient(64, estrella ? 64 : 120, 0, 64, estrella ? 64 : 120, 30); g.addColorStop(0, 'rgba(255,255,240,1)'); g.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const geoLengua = new THREE.PlaneGeometry(1, 1);
+const matLengua = new THREE.MeshBasicMaterial({ map: texFogonazo(false), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+const matEstrella = new THREE.MeshBasicMaterial({ map: texFogonazo(true), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, side: THREE.DoubleSide });
+function animarFogonazo(m, a) { const e = m.userData.estrella; if (!e) return; e.visible = flashT > 0; if (e.visible) { e.rotation.z = Math.random() * 6.28; const s = 0.75 + Math.random() * 0.5; e.scale.set(s, s, 0.8 + Math.random() * 0.6); } }
 for (const a of ARMAS) {
   const m = modelos[a.id]; m.visible = false; soporte.add(m);
   if (a.tipo === 'fuego') {
     const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: texFlash, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     f.position.copy(m.userData.punta); f.scale.setScalar((a.id === 'escopeta' ? 0.5 : a.id === 'revolver' || a.id === 'rifle' ? 0.42 : 0.32) ); m.userData.flashE = f.scale.x; f.visible = false; m.add(f); m.userData.flash = f;
+    if (m.userData.v12 && a.flash !== 0) { // v12: fogonazo en volumen: dos lenguas cruzadas a lo largo del caño + estrella de frente (aditivo, 3 quads)
+      const e = new THREE.Group(); e.position.copy(m.userData.punta); e.visible = false; m.add(e); m.userData.estrella = e;
+      const L = (a.perdigones > 1 ? 0.3 : a.id === 'fal' || a.id === 'rifle' ? 0.26 : a.id === 'metralleta' ? 0.16 : 0.18) * (a.flash || 1);
+      for (const r of [0, Math.PI / 2]) { const q = new THREE.Mesh(geoLengua, matLengua); q.scale.set(L * 0.42, L, 1); q.rotation.set(-Math.PI / 2, 0, 0); const h = new THREE.Group(); h.rotation.z = r; h.add(q); q.position.z = -L * 0.45; e.add(h); }
+      const fr = new THREE.Mesh(geoLengua, matEstrella); fr.scale.setScalar(L * 0.75); e.add(fr);
+    }
   }
 }
 
@@ -186,8 +215,31 @@ function soltarPickup(tipo, x, z) {
 
 // ---------- Estado del juego ----------
 const MAXZ = 56; // vivos + cadáveres en el piso
-const horda = new Horda(scene, MAXZ);
+const horda = new Horda(scene, MAXZ + 14);
 const poolZ = []; for (let i = 0; i < MAXZ; i++) poolZ.push(crearZombi());
+// v12 · la gente del barrio: se paran donde estaban los muñecos de los puestos, adentro de los locales o en la vereda
+const gGente = new THREE.Group(); scene.add(gGente); // las armas en la mano de la gente (se ve solo en Solo en MVD)
+const gente = crearGente({
+  escena: gGente,
+  armaProp: id => { let m = null; try { m = modeloV12(id, false) || modeloPickup(id); } catch (e) { m = null; } if (m) m.traverse(o => { if (o.isMesh) o.frustumCulled = false; }); return m; },
+  lugar(def) {
+    const D = def.donde; let p, yaw;
+    if (D.calle) { const C = mvd.comerciantes.find(q => q.id === D.calle); if (!C) return null; p = C.pie; yaw = C.yaw; }
+    else if (D.local) { const r = mvd.aLocal(D.local, D.x, D.z); if (!r) return null; p = r.p; const f = new THREE.Vector3(0, 0, -1).transformDirection(r.L.M); yaw = Math.atan2(f.x, f.z) + (D.ry || 0); }
+    else { p = mvd.aMundo(D.b[0], D.b[1]); yaw = D.ry || 0; }
+    return { x: p.x, z: p.z, y: mvd.sueloEn(p.x, p.z), yaw };
+  }
+});
+for (const n of gente.lista) n.visible = false; // solo en Solo en MVD
+// los de adentro de los locales y la vereda también se pueden hablar (los comerciantes ya tienen su 'npc' en mvd.cosas)
+for (const n of gente.lista) {
+  if (mvd.cosas.some(c => c.tipo === 'npc' && c.npc.id === n.id)) continue;
+  const d = n.def, f = 1.05, p = new THREE.Vector3(n.p.x + Math.sin(n.yaw) * f, 0, n.p.z + Math.cos(n.yaw) * f);
+  const L = d.donde.local ? mvd.locales.find(l => l.id === d.donde.local) : null;
+  mvd.cosas.push({ id: 'g' + n.id, tipo: 'npc', npc: { id: n.id, nombre: d.nombre, titulo: d.nombre + ' · ' + d.titulo, linea: '', p, centro: n.p }, p, y: mvd.sueloEn(p.x, p.z) + 1.6, L, abierto: false });
+}
+const _dibZ = [];
+function listaDibujo() { _dibZ.length = 0; for (const z of zombis) _dibZ.push(z); for (const z of gente.dibujables(J.pos.x, J.pos.z)) _dibZ.push(z); return _dibZ; }
 let zombis = [];
 const J = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, vida: 100, vidaMax: 100, blindaje: 0, velY: 0, bob: 0, mov: 0, lento: 0 };
 let dios = false, estado = 'inicio', oleada = 0, puntos = 0, pesos = 0, bajas = 0, porSalir = 0, spawnT = 0, descanso = 0, tiempo = 0;
@@ -215,6 +267,7 @@ const GOLPE_SIMPLE = { anim: 'horiz', pesado: false, fin: false, frac: 0 };
 const PESADO_DEF = { anim: 'vert', dano: 2.2, empuje: 1.8 };
 let mareoT = 0, armandoHinchada = false, eventoOla = null, ultEvento = null, forzarEvento = null, climaT = 0; /* v9.1 */
 let parada = 0, lenta = 0, camGolpeP = 0, camGolpeR = 0; // hit-stop, cámara lenta, patada de cámara
+let tirosN = 0, recN = 0, recVacio = false, inspT = 0, correS = 0; const INSP_T = 3.0; /* v12 */
 let shake = 0, retroceso = 0, kick = 0, flashT = 0, hitT = 0, hitTipo = '', vineta = 0, flashDano = 0, swayX = 0, swayY = 0, lookDX = 0, lookDY = 0;
 let jefe = null, jefePendiente = null, jefeT = 0, comboN = 0, comboT = 0, finT = 0, tiendaT = 0;
 let S = {}; // estadísticas de la partida
@@ -275,13 +328,16 @@ function reiniciar() {
 // ---------- Armas ----------
 function elegirArma(id, sinAnim) {
   if (!tiene.has(id) || (id === armaSel && !sinAnim)) return;
+  inspT = 0; if (!sinAnim && sonido.mec && A(id).tipo === 'fuego') sonido.mec(id, 'sacar');
   armaSel = id; if (A(id).tipo === 'cuerpo') ultCuerpo = id; else ultFuego = id; recargaT = 0; swingT = 0; swingHecho = true; cargaT = 0; cargaLista = false; comboPaso = 0; culataT = 0;
-  cambioT = sinAnim ? 0 : 0.3; cdArma = Math.max(cdArma, sinAnim ? 0 : 0.2);
+  cambioT = sinAnim ? 0 : CAMBIO_T; cdArma = Math.max(cdArma, sinAnim ? 0 : 0.2);
   for (const a of ARMAS) modelos[a.id].visible = a.id === id;
   $('mira').className = A(id).tipo === 'fuego' ? 'fuego' : 'melee';
   if (!sinAnim) sonido.clic();
   hud();
 }
+const CAMBIO_T = 0.36;
+function inspeccionar() { const a = A(armaSel); if (estado !== 'jugando' || recargaT > 0 || cambioT > 0 || swingT > 0 || adsK > 0.1) return; inspT = inspT > 0 ? 0 : INSP_T; }
 function ciclarArma(dir) {
   const lista = ARMAS.filter(a => tiene.has(a.id));
   const i = lista.findIndex(a => a.id === armaSel);
@@ -290,8 +346,27 @@ function ciclarArma(dir) {
 function recargar() {
   const a = A(armaSel);
   if (a.tipo !== 'fuego' || recargaT > 0 || cargador[a.id] >= cargMax(a) || reserva[a.id] <= 0) return;
-  recargaT = recargaTotal = tRecarga(a); sonido.recarga();
-  if (a.id === 'revolver') { ojoJugador(_o, _f, _r, _u); const n = cargMax(a) - cargador[a.id]; for (let k = 0; k < n; k++) ef.vaina(_o.x + _r.x * 0.15 + _f.x * 0.3, _o.y - 0.2, _o.z + _r.z * 0.15 + _f.z * 0.3, (Math.random() - .5) * 0.8, -0.5, (Math.random() - .5) * 0.8, false); }
+  recargaT = recargaTotal = tRecarga(a); recN = Math.min(cargMax(a) - cargador[a.id], reserva[a.id]); recVacio = cargador[a.id] <= 0; inspT = 0;
+  if (sonido.mec) sonido.mec(a.id, 'inicio'); else sonido.recarga();
+}
+// v12: vaina expulsada por la ventana del arma (dy: atraso de altura para las largas) y humo de boca
+let vainaPend = 0;
+function vainaArma(tipo = false, extra = 0, n = 1, suelta = false) {
+  ojoJugador(_o, _f, _r, _u);
+  for (let k = 0; k < n; k++) {
+    if (suelta) ef.vaina(_o.x + _r.x * 0.12 + _f.x * 0.3, _o.y - 0.25, _o.z + _r.z * 0.12 + _f.z * 0.3, (Math.random() - .5) * 0.8, -0.4 - Math.random() * 0.4, (Math.random() - .5) * 0.8, tipo);
+    else ef.vaina(_o.x + _r.x * 0.22 + _f.x * 0.5, _o.y - 0.2 + extra * 0.1, _o.z + _r.z * 0.22 + _f.z * 0.5, _r.x * (2.2 + extra * 2) + _f.x * 0.3 + (Math.random() - .5) * 0.6, 1.2 + Math.random() * 0.7, _r.z * (2.2 + extra * 2) + _f.z * 0.3 + (Math.random() - .5) * 0.6, tipo);
+  }
+}
+function humoBoca(a) {
+  if (a.flash === 0) return; ojoJugador(_o, _f, _r, _u);
+  const L = a.id === 'fal' || a.id === 'rifle' || a.id === 'escopeta' ? 0.95 : a.id === 'pistola' || a.id === 'revolver' || a.id === 'bengalera' ? 0.55 : 0.75;
+  const x = _o.x + _f.x * L + _r.x * 0.14, y = _o.y - 0.12 + _f.y * L, z = _o.z + _f.z * L + _r.z * 0.14, fuerte = a.perdigones > 1 || a.proyectil ? 1.6 : 1;
+  ef.humoBoca(x, y, z, _f.x * 0.6, _f.y * 0.6, _f.z * 0.6, a.perdigones > 1 ? 5 : 3, fuerte); if (a.id !== 'gomera') ef.chispaBoca(x, y, z, _f.x, _f.y, _f.z, a.perdigones > 1 ? 7 : 3);
+}
+function eventoArma(id, e) { // v12: momentos de la animación que suenan o sueltan algo
+  if (sonido.mec) sonido.mec(id, e);
+  if (e === 'expulsar') { if (id === 'revolver') vainaArma(false, 0, 6 - Math.min(6, cargador.revolver), true); else if (id === 'recortada') vainaArma('rojo', 0, 2, true); }
 }
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _fin = new THREE.Vector3(), _u2 = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -397,13 +472,15 @@ const sumaArma = (id, k, n = 1) => { const s = S.porArma[id] || (S.porArma[id] =
 function disparar() {
   const a = A(armaSel);
   if (cargador[a.id] <= 0) { if (reserva[a.id] > 0) recargar(); else { sonido.vacio(); aviso('¡Sin balas! Usá otra arma'); } cdArma = 0.25; return; }
-  cargador[a.id]--; cdArma = cadenciaDe(a); S.disparos++; oir(J.pos.x, J.pos.z, (a.id === 'rifle' ? 70 : a.id === 'escopeta' ? 55 : 45) * (a.ruido || 1));
+  cargador[a.id]--; tirosN++; inspT = 0; cdArma = cadenciaDe(a); S.disparos++; oir(J.pos.x, J.pos.z, (a.id === 'rifle' ? 70 : a.id === 'escopeta' ? 55 : 45) * (a.ruido || 1));
   const suerte = a.suerte && cargador[a.id] === 0; /* Infinito: la última del tambor */
   ojoJugador(_o, _f, _r, _u); // la bala sale antes de que el retroceso levante la mira
   sonido[a.sonido](); flashT = 0.05; kick = 1 - 0.45 * adsK; retroceso += a.retroceso * (1 - 0.4 * adsK); shake = Math.max(shake, a.retroceso * 0.8 * (1 - 0.5 * adsK));
   { const fl = modelos[a.id].userData.flash; fl.scale.setScalar(fl.userData.e || (fl.userData.e = fl.scale.x)); fl.scale.multiplyScalar((0.8 + Math.random() * 0.45) * (a.flash ?? 1)); } // fogonazo distinto cada tiro
+  humoBoca(a);
   if (a.proyectil) { dispararProyectil(a); return; }
-  if (a.id !== 'revolver' && !a.sinVaina) ef.vaina(_o.x + _r.x * 0.25 + _f.x * 0.55, _o.y - 0.22, _o.z + _r.z * 0.25 + _f.z * 0.55, _r.x * 2.4 + _f.x * 0.4 + (Math.random() - .5) * 0.6, 1.1 + Math.random() * 0.6, _r.z * 2.4 + _f.z * 0.4 + (Math.random() - .5) * 0.6, a.id === 'escopeta');
+  if (a.id !== 'revolver' && a.id !== 'recortada' && a.id !== 'rifle' && !a.sinVaina) vainaArma(a.id === 'escopeta' ? 'rojo' : false, a.id === 'escopeta' ? 0.25 : 0);
+  if (a.id === 'rifle') vainaPend = 0.3 * cadenciaDe(a); // la del rifle sale cuando se abre el cerrojo
   if (a.id === 'escopeta' || a.id === 'rifle') vibrar(25);
   danoAcum.clear();
   let acerto = false, rebotes = 0, maderas = 0, piedras = 0;
@@ -1563,7 +1640,7 @@ function simZombis(dt) {
       if ((z.quemaE = (z.quemaE || 0) - dt) <= 0) { z.quemaE = 0.1; ef.llama(p.x + (Math.random() - .5) * 0.4, p.y + (0.5 + Math.random()) * z.esc, p.z + (Math.random() - .5) * 0.4); if (z.T.jefe) hudJefe(); }
       if (z.vida <= 0) { _d.set(-dx / dist, 0, -dz / dist); matar(z, false, _d, false, z.quemaArma, false); continue; }
     }
-    let v = T.vel * (T.jefe ? 1 : ola) * z.velMult * (z.rengo ? 0.62 : 1) * (modoPlay ? MODO().vel : 1);
+    let v = T.vel * (T.jefe ? 1 : ola) * z.velMult * (z.rengo ? 0.62 : 1) * (modoPlay ? MODO().vel : 1) * (z.velOficio || 1);
     if (!enJuego) v *= 0.4;
     if (z.sube) { p.y += dt * 1.3; v *= 0.35; if (p.y >= -0.5) z.sube = false; }
     if (z.prep > 0 || z.ataque > 0 || z.aturdido > 0) v = 0;
@@ -2137,6 +2214,7 @@ function hud() {
   poner('cargador', 'text', a.tipo === 'fuego' ? String(cargador[a.id]) : '—');
   poner('reserva', 'text', a.tipo === 'fuego' ? '/ ' + (reserva[a.id] === Infinity ? '∞' : reserva[a.id]) : '');
   $('balas').classList.toggle('poca', a.tipo === 'fuego' && cargador[a.id] <= Math.ceil(cargMax(a) / 4));
+  if (prevHud.ic !== armaSel) { const ic = window.__iconosRz && window.__iconosRz.get(armaSel); if (ic) { prevHud.ic = armaSel; $('arma-icono').src = ic.blanco; } else $('arma-icono').removeAttribute('src'); }
   if (prevHud.sel !== armaSel) { prevHud.sel = armaSel; document.querySelectorAll('#barra-armas div').forEach(d => d.classList.toggle('sel', d.dataset.id === armaSel)); }
 }
 function armarBarra() {
@@ -2164,9 +2242,137 @@ function feed(txt, plata) {
   setTimeout(() => d.remove(), 2700);
 }
 
+// ---------- v12: rueda de armas, íconos sacados de los modelos y arsenal ----------
+const iconos = crearIconos({ renderer, escena: vmScene, fuente: id => {
+  const v = modeloV12(id, false); if (v) { v.userData.desechable = true; return v; }
+  let p = null; try { p = modeloPickup(id); } catch (e) { p = null; }
+  if (p) { p.userData.desechable = true; return p; }
+  const m = modelos[id]; if (!m) return null; // armas viejas (armas.js): se clona sin la mano
+  const c = m.clone(true); c.visible = true; c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.scale.setScalar(1);
+  c.traverse(o => { if (o.isMesh && MATS_MANO.includes(o.userData.mat0 || o.material)) o.visible = false; });
+  return c;
+} });
+window.__iconosRz = iconos; const ICON_LANZ = {}; const iconoL = t => ICON_LANZ[t] || (ICON_LANZ[t] = iconoLanzable(t));
+let ruedaK = 1, ruedaKObj = 1, ruedaToque = null, iconoEspera = 2;
+const lim = v => Math.max(0, Math.min(1, v));
+function statsDe(a) {
+  if (a.tipo === 'cuerpo') return [['Daño', a.dano / 110], ['Velocidad', lim(0.28 / a.cadencia)], ['Alcance', a.alcance / 4.4], ['Empuje', a.empuje / 18]];
+  return [['Daño', lim(Math.sqrt(a.dano * (a.perdigones || 1) / 220))], ['Cadencia', lim(Math.sqrt(0.085 / a.cadencia))], ['Alcance', lim(a.alcance / 200)], ['Precisión', lim(1 - Math.sqrt(a.disp / 0.15))], ['Cargador', lim(cargMax(a) / 30)], ['Recarga', lim(1.0 / tRecarga(a))]];
+}
+function munDe(a) { if (a.tipo !== 'fuego') return ''; const r = reserva[a.id]; return `${cargador[a.id]} / ${r === Infinity ? '∞' : r}`; }
+function itemsRueda() {
+  const L = [];
+  for (const a0 of ARMAS) {
+    if (!tiene.has(a0.id)) continue; const a = A(a0.id), ic = iconos.get(a0.id);
+    const sinBalas = a.tipo === 'fuego' && cargador[a.id] <= 0 && reserva[a.id] <= 0;
+    L.push({ cat: categoriaDe(a), id: a.id, nombre: a.nombre, icono: ic ? ic.blanco : null, mun: munDe(a) + (sinBalas ? ' · vacía' : ''), stats: statsDe(a), actual: a.id === armaSel });
+  }
+  for (const t of ['molotov', 'petardo']) if (lanzN[t] > 0) L.push({ cat: 'lanzables', id: t, lanzable: true, nombre: LANZ[t].nombre, icono: iconoL(t), mun: '× ' + lanzN[t], munLarga: `${lanzN[t]} de ${LANZ[t].max} · se tira con ${movil ? 'el botón de lanzar' : 'G'}`, actual: t === lanzSel });
+  return L;
+}
+const rueda = window.__rueda = crearRueda({
+  items: () => { iconos.trabajar(99); return itemsRueda(); }, // si quedó algún ícono sin hacer, se hace ahora
+  puede: () => estado === 'jugando' && !mvdIntro && !camEscV,
+  pausa(on) {
+    ruedaKObj = on ? 0.12 : 1; if (on) { disparando = false; autoDisparo = false; apuntando = false; $('b-fuego').classList.remove('on'); $('b-apuntar').classList.remove('on'); }
+    document.body.classList.toggle('con-rueda', on); sonido.amortiguar && sonido.amortiguar(on);
+  },
+  equipar(it) { if (it.lanzable) { lanzSel = it.id; hudLanz(); aviso(it.id === 'molotov' ? 'Molotov de grappa listo' : 'Petardos listos'); } else elegirArma(it.id); },
+  sonido: ev => sonido.rueda && sonido.rueda(ev),
+});
+function cuadroRueda(dt, t) {
+  ruedaK += (ruedaKObj - ruedaK) * Math.min(1, dt * 14); if (Math.abs(ruedaK - ruedaKObj) < 0.01) ruedaK = ruedaKObj;
+  rueda.cuadro(dt);
+  if (estado !== 'jugando' && rueda.abierta()) rueda.cerrar(false);
+  // en los menús se van haciendo de a uno, con un ciclo de trabajo de ~20% (cada ícono es un render + lectura de la GPU)
+  if (iconos.pendientes() && estado !== 'jugando' && (iconoEspera -= dt) <= 0) { const t0 = performance.now(); iconos.trabajar(1); iconoEspera = Math.max(0.15, (performance.now() - t0) * 0.004); }
+  if (arsenalVer) previewArsenal(dt, t);
+}
+// los íconos se piden al arrancar; se hacen en los menús (o todos juntos la primera vez que se abre la rueda)
+setTimeout(() => iconos.pedir(ARMAS.map(a => a.id)), 1200);
+
+// ---- Arsenal (inventario): tecla I, botón en la pausa o en la rueda. El juego queda en pausa; el arma gira a la derecha.
+let arsGuard = 0; const arsOk = () => performance.now() > arsGuard; // el clic fantasma del toque que abrió el arsenal no aprieta nada adentro
+let arsenalVer = null, arsenalDesde = 'juego', arsYaw = 0, arsVel = 0, arsArr = null, arsAnim = 0;
+const arsPiv = new THREE.Group(); arsPiv.visible = false; vmScene.add(arsPiv); window.__ars = { arsPiv, get ver() { return arsenalVer; } };
+const arsMods = {};
+function modeloArsenal(id) {
+  if (arsMods[id]) return arsMods[id];
+  let m = modeloV12(id, false); if (!m) { try { m = modeloPickup(id); } catch (e) { m = null; } }
+  if (!m) { m = modelos[id].clone(true); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.traverse(o => { if (o.isMesh && MATS_MANO.includes(o.userData.mat0 || o.material)) o.visible = false; }); }
+  m.visible = true; m.updateMatrixWorld(true);
+  const b = new THREE.Box3(), tb = new THREE.Box3(); m.traverseVisible(o => { if (o.isMesh) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); b.union(tb); } });
+  const tam = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+  const h = new THREE.Group(); h.add(m); m.position.sub(c);
+  if (tam.y > tam.z * 1.15) { h.rotation.x = -Math.PI / 2; } // las de cuerpo a cuerpo paradas se acuestan
+  const g = new THREE.Group(); g.add(h); g.userData.L = Math.max(tam.x, tam.y, tam.z);
+  arsMods[id] = g; return g;
+}
+function abrirArsenal(desdePausa) {
+  if (!desdePausa && estado !== 'jugando') return;
+  if (!desdePausa) { pausar(); arsenalDesde = 'juego'; } else arsenalDesde = 'pausa';
+  iconos.trabajar(99);
+  document.body.classList.add('con-arsenal'); arsenalVer = armaSel; arsGuard = performance.now() + 450; pintarArsenal(); mostrar('arsenal'); sonido.rueda && sonido.rueda('abrir');
+}
+function cerrarArsenal() {
+  arsenalVer = null; arsPiv.visible = false; soporte.visible = true; arsPiv.clear(); document.body.classList.remove('con-arsenal');
+  sonido.rueda && sonido.rueda('cerrar');
+  if (arsenalDesde === 'juego') seguir(); else mostrar('pausa');
+}
+function pintarArsenal() {
+  const L = $('ars-lista'); L.innerHTML = '';
+  let n = 0;
+  for (const c of CATS) {
+    if (c.id === 'lanzables') continue;
+    const armas = ARMAS.filter(a => categoriaDe(a) === c.id); if (!armas.length) continue;
+    const h = document.createElement('h4'); h.textContent = c.nombre; L.appendChild(h);
+    const fila = document.createElement('div'); fila.className = 'ars-fila'; L.appendChild(fila);
+    for (const a0 of armas) {
+      const a = A(a0.id), mia = tiene.has(a.id); if (mia) n++;
+      const ic = iconos.get(a.id), b = document.createElement('button');
+      b.className = 'ars-arma' + (a.id === arsenalVer ? ' sel' : '') + (a.id === armaSel ? ' eq' : '') + (mia ? '' : ' bloq');
+      b.innerHTML = `${ic ? `<img src="${mia ? ic.color : ic.blanco}" alt="">` : '<span class="sin"></span>'}<b>${mia ? a.nombre : '🔒 ' + a.nombre}</b><small>${mia ? (munDe(a) || 'cuerpo a cuerpo') : 'no la tenés'}</small>`;
+      b.addEventListener('click', () => { if (!arsOk() || arsenalVer === a.id) return; sonido.rueda && sonido.rueda('nav'); arsenalVer = a.id; arsAnim = 1; pintarArsenal(); });
+      fila.appendChild(b);
+    }
+  }
+  const lz = ['molotov', 'petardo'].filter(t => lanzN[t] > 0);
+  if (lz.length) { const h = document.createElement('h4'); h.textContent = 'Lanzables'; L.appendChild(h); const f = document.createElement('div'); f.className = 'ars-fila'; for (const t of lz) { const d = document.createElement('div'); d.className = 'ars-arma lz' + (t === lanzSel ? ' eq' : ''); d.innerHTML = `<img src="${iconoL(t)}" alt=""><b>${LANZ[t].nombre}</b><small>× ${lanzN[t]}</small>`; f.appendChild(d); } L.appendChild(f); }
+  $('ars-cuenta').textContent = `${n} de ${ARMAS.length} armas`;
+  const a = A(arsenalVer), mia = tiene.has(a.id);
+  $('ars-cat').textContent = (CATS.find(c => c.id === categoriaDe(a)) || {}).nombre || '';
+  $('ars-nom').textContent = a.nombre; $('ars-desc').textContent = a.desc || '';
+  $('ars-mun').innerHTML = a.tipo === 'fuego' ? `<b>${cargador[a.id]}</b> en el cargador · <b>${reserva[a.id] === Infinity ? '∞' : reserva[a.id]}</b> de reserva · cargador de ${cargMax(a)}` : 'Cuerpo a cuerpo · no gasta balas';
+  $('ars-stats').innerHTML = statsDe(a).map(([k, v]) => `<i><em>${k}</em><span><u style="width:${Math.round(Math.max(0.04, v) * 100)}%"></u></span></i>`).join('');
+  $('b-ars-equipar').disabled = !mia || a.id === armaSel; $('b-ars-equipar').textContent = a.id === armaSel ? 'Equipada' : 'Equipar';
+  $('b-ars-insp').disabled = !mia || a.tipo !== 'fuego';
+}
+function previewArsenal(dt, t) {
+  if (estado !== 'pausa' || $('arsenal').classList.contains('oculto')) { document.body.classList.remove('con-arsenal'); arsenalVer = null; arsPiv.visible = false; soporte.visible = true; return; }
+  const g = modeloArsenal(arsenalVer);
+  if (g.parent !== arsPiv) { arsPiv.clear(); arsPiv.add(g); }
+  soporte.visible = false; arsPiv.visible = true;
+  if (!arsArr) { arsVel *= Math.pow(0.04, dt); arsYaw += arsVel * dt; arsYaw += (0 - arsYaw) * Math.min(1, dt * 0.25); } // vuelve despacio a la vista de costado después de arrastrar
+  arsAnim = Math.max(0, arsAnim - dt * 2.6); const e = arsAnim * arsAnim;
+  const ancho = aspecto > 1.05, tam = Math.min(0.52, (aspecto > 1.05 ? 0.78 : 0.52) * aspecto), esc = tam / Math.max(0.2, g.userData.L) * (1 - 0.18 * e);
+  arsPiv.position.set(ancho ? 0.22 : 0, ancho ? 0.06 : 0.33, -0.85); arsPiv.scale.setScalar(esc);
+  arsPiv.rotation.set(0.12 + Math.sin(t * 0.6) * 0.03, -Math.PI / 2 + 0.35 * Math.sin(t * 0.45) + arsYaw + e * 2.4, 0); // de costado, balanceándose
+}
+{ // arrastrar para girar el arma del arsenal (mouse o dedo)
+  const z = $('ars-giro'); let x0 = 0, tp = 0;
+  z.addEventListener('pointerdown', e => { arsArr = e.pointerId; x0 = e.clientX; tp = performance.now(); z.setPointerCapture(e.pointerId); });
+  z.addEventListener('pointermove', e => { if (arsArr !== e.pointerId) return; const dx = e.clientX - x0; x0 = e.clientX; arsYaw += dx * 0.012; const ahora = performance.now(); arsVel = dx * 0.012 / Math.max(0.008, (ahora - tp) / 1000); tp = ahora; });
+  const fin = e => { if (arsArr === e.pointerId) arsArr = null; arsVel = Math.max(-6, Math.min(6, arsVel)); };
+  z.addEventListener('pointerup', fin); z.addEventListener('pointercancel', fin);
+}
+
 // ---------- Entrada: PC ----------
 const canvas = renderer.domElement;
 addEventListener('keydown', e => {
+  if (e.code === 'Tab') { e.preventDefault(); if (estado === 'jugando' && !e.repeat) rueda.abrir('pc'); return; } // v12: rueda de armas
+  if (rueda.abierta()) { if (e.code === 'Escape') rueda.cerrar(false); else if (e.code === 'KeyQ' || e.code === 'KeyE') rueda.ciclar(e.code === 'KeyQ' ? -1 : 1); else teclas[e.code] = true; return; }
+  if (estado === 'pausa' && !$('arsenal').classList.contains('oculto') && (e.code === 'Escape' || e.code === 'KeyI')) { cerrarArsenal(); return; }
+  if (estado === 'jugando' && e.code === 'KeyI') { abrirArsenal(false); return; }
   teclas[e.code] = true;
   if (estado === 'jugando' && e.code === 'KeyG') lanzar();
   if (estado === 'jugando' && e.code === 'KeyB') ponerValla();
@@ -2175,6 +2381,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && estado === 'pausa' && !document.pointerLockElement) { /* el Esc que sale del lock no reanuda */ }
   if (estado !== 'jugando') return;
   if (e.code === 'KeyR') recargar();
+  if (e.code === 'KeyF') inspeccionar();
   if (e.code === 'KeyQ') ciclarArma(1);
   if (e.code === 'KeyV') golpeRapido();
   if (e.code === 'KeyE') interactuar();
@@ -2182,11 +2389,12 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') pausar();
   const n = e.key === '0' ? 10 : +e.key; if (n >= 1) { const L = ARMAS.filter(x => tiene.has(x.id)); if (n <= L.length) elegirArma(L[n - 1].id); } // la n-ésima de las que tenés
 });
-addEventListener('keyup', e => { teclas[e.code] = false; });
-addEventListener('blur', () => { for (const k in teclas) teclas[k] = false; disparando = false; if (estado === 'jugando') pausar(); });
+addEventListener('keyup', e => { teclas[e.code] = false; if (e.code === 'Tab' && rueda.abierta() && rueda.modo() === 'pc') rueda.cerrar(true); });
+addEventListener('blur', () => { for (const k in teclas) teclas[k] = false; disparando = false; if (rueda.abierta()) rueda.cerrar(false); if (estado === 'jugando') pausar(); });
 canvas.addEventListener('mousedown', e => {
   if (estado === 'escena' && e.button === 0) { hist.seguirDialogo(); return; }
   if (estado !== 'jugando' || movil) return;
+  if (rueda.abierta()) { if (e.button === 0) rueda.cerrar(true); else if (e.button === 2) rueda.cerrar(false); return; }
   if (!document.pointerLockElement) pedirLock();
   if (e.button === 0) disparando = true;
   if (e.button === 2) apuntando = AJ.apuntarAlt ? !apuntando : true; // v9: clic derecho apunta (o carga el golpe pesado)
@@ -2195,19 +2403,20 @@ canvas.addEventListener('mousedown', e => {
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mouseup', e => { if (e.button === 0) disparando = false; if (e.button === 2 && (!AJ.apuntarAlt || A(armaSel).tipo === 'cuerpo')) apuntando = false; });
 addEventListener('mousemove', e => {
+  if (rueda.abierta() && rueda.modo() === 'pc') { if (document.pointerLockElement) rueda.mouse(e.movementX, e.movementY); else rueda.puntero(e.clientX, e.clientY); return; }
   if (!document.pointerLockElement || estado !== 'jugando') return;
   mirar(e.movementX * 0.0022, e.movementY * 0.0022);
 });
-addEventListener('wheel', e => { if (estado === 'jugando') ciclarArma(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+addEventListener('wheel', e => { if (rueda.abierta()) rueda.ciclar(e.deltaY > 0 ? 1 : -1); else if (estado === 'jugando') ciclarArma(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 function mirar(dx, dy) {
   const zk = camera.fov / fovBase; dx *= AJ.sens * zk; dy *= AJ.sens * zk * (AJ.invertir ? -1 : 1); /* v9: con zoom, la sensibilidad baja en proporción */
   J.yaw -= dx; J.pitch = Math.max(-1.35, Math.min(1.35, J.pitch - dy)); lookDX += dx; lookDY += dy;
 }
-let teniaLock = false;
+let teniaLock = false, resumeLock = false;
 function pedirLock() { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { }); } catch (e) { } }
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement) teniaLock = true;
-  else if (teniaLock && estado === 'jugando') pausar();
+  else if (teniaLock && estado === 'jugando') { if (rueda.abierta()) { rueda.cerrar(false); resumeLock = true; return; } pausar(); } // v12: el Esc que cancela la rueda no pausa
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && estado === 'jugando') pausar(); });
 
@@ -2240,6 +2449,7 @@ const mando = window.__mando = crearMando({
   },
   fuego(v) { if (mirarId === null) disparando = v; },
   apuntar(v) { if (v !== apuntando) apuntando = v; },
+  rueda: { abrir: () => rueda.abrir('mando'), cerrar: ok => rueda.cerrar(ok), stick: (x, y) => rueda.stick(x, y), ciclar: d => rueda.ciclar(d), abierta: () => rueda.abierta() },
   recargar() { recargar(); }, cambiar(d) { ciclarArma(d); }, lanzar() { lanzar(); }, cambiarLanz() { cambiarLanz(); }, valla() { ponerValla(); }, golpe() { golpeRapido(); }, alternarMelee, interactuar() { interactuar(); }, pausa() { pausar(); },
   atras(id) { if (id === 'pausa') seguir(); },
   start() { const p = document.querySelector('.pantalla:not(.oculto)'); if (!p) return; if (p.id === 'pausa') seguir(); else if (p.id === 'tienda') $('b-seguir-ola').click(); },
@@ -2323,7 +2533,28 @@ tap('b-golpe', () => golpeRapido());
   const fin = e => { e.preventDefault(); const melee = A(armaSel).tipo === 'cuerpo'; if (melee || !AJ.apuntarAlt || performance.now() - t0 > 300) apuntando = false; b.classList.toggle('on', apuntando); };
   b.addEventListener('touchend', fin, { passive: false }); b.addEventListener('touchcancel', fin, { passive: false });
 }
-tap('b-cambiar', () => ciclarArma(1));
+{ // v12: botón ARMA: tocar pasa a la siguiente; mantener abre la rueda, deslizar elige, soltar equipa
+  const b = $('b-cambiar'); let tm = null, x0 = 0, y0 = 0;
+  b.addEventListener('touchstart', e => {
+    e.preventDefault(); e.stopPropagation(); if (estado !== 'jugando') return; const t = e.changedTouches[0];
+    ruedaToque = t.identifier; x0 = t.clientX; y0 = t.clientY; clearTimeout(tm);
+    tm = setTimeout(() => { tm = null; if (ruedaToque !== null && rueda.abrir('tactil', x0, y0)) vibrar(12); }, 230);
+  }, { passive: false });
+  const fin = e => {
+    for (const t of e.changedTouches) if (t.identifier === ruedaToque) {
+      e.preventDefault(); ruedaToque = null;
+      if (tm) { clearTimeout(tm); tm = null; ciclarArma(1); vibrar(8); } else if (rueda.abierta()) { rueda.cerrar(e.type === 'touchend'); vibrar(10); }
+    }
+  };
+  b.addEventListener('touchend', fin, { passive: false }); b.addEventListener('touchcancel', fin, { passive: false });
+  addEventListener('touchmove', e => { // el dedo puede salir del botón: se sigue por su identificador
+    for (const t of e.changedTouches) if (t.identifier === ruedaToque) {
+      if (tm && Math.hypot(t.clientX - x0, t.clientY - y0) > 16) { clearTimeout(tm); tm = null; rueda.abrir('tactil', x0, y0); }
+      rueda.toque(t.clientX, t.clientY);
+    }
+  }, { passive: true });
+  addEventListener('touchend', fin, { passive: false }); addEventListener('touchcancel', fin, { passive: false });
+}
 (function () {
   const bp = $('b-pausa');
   const ir = e => { e.preventDefault(); e.stopPropagation(); pausar(); };
@@ -2349,7 +2580,7 @@ function capaJuego(si) {
   $('tactil').classList.toggle('oculto', !(si && movil));
   $('b-pausa').classList.toggle('oculto', !(si && movil));
 }
-const PANTALLAS = ['trueque', 'inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
+const PANTALLAS = ['arsenal', 'dialogo', 'trueque', 'inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
 function mostrar(id) { PANTALLAS.forEach(p => $(p).classList.toggle('oculto', p !== id)); }
 function ocultar(id) { $(id).classList.add('oculto'); }
 function telon(fn) { $('telon').classList.add('on'); setTimeout(() => { fn(); $('telon').classList.remove('on'); }, 340); }
@@ -2390,7 +2621,7 @@ function seguir() {
   if (!movil) pedirLock();
 }
 function aMenu() {
-  if (modoMVD) { sonido.viento(false); if (mvdIntro) terminarIntro(true); mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
+  if (modoMVD) { for (const n of gente.lista) n.visible = false; if (dlgN) cerrarDialogo(true); sonido.viento(false); if (mvdIntro) terminarIntro(true); mvdEsc = null; camEscV = null; $('franjas').classList.remove('on'); scene.fog.density = MAPA.atmo.densidad; guardarMVD(); modoMVD = false; mvd.setActivo(false); mundo.setMVD(false); setPisoDe(null); $('mvd-hud').classList.add('oculto'); $('hist-usar').classList.add('oculto'); interactuarFn = null; mundo.setAlba(0); }
   if (modoInf && oleada > 1 && estado !== 'fin' && estado !== 'inicio') cerrarPartida(false); /* Infinito: salir también cuenta la marca */
   telon(() => {
     estado = 'inicio'; modoPlay = false; modoContra = false; revisarSkins(); if (modoHist) { modoHist = false; mapaHist = null; histCap = null; hist.limpiar(); camEscV = null; } PANTALLAS.forEach(ocultar); mostrar('inicio'); pintarMapas();
@@ -2526,6 +2757,10 @@ clic('b-controles', () => { volverA = 'inicio'; ctlTab = mandoActivo || !movil ?
 clic('b-controles2', () => { volverA = 'pausa'; ctlTab = mandoActivo ? 'mando' : movil ? 'tactil' : 'pc'; pintarControles(); mostrar('controles'); });
 clic('b-como', () => { volverA = 'inicio'; mostrar('como'); }); clic('b-como2', () => { volverA = 'pausa'; mostrar('como'); });
 clic('b-logros', () => { volverA = 'inicio'; pintarLogros(); mostrar('logros'); });
+clic('b-arsenal', () => abrirArsenal(true));
+clic('b-ars-volver', () => { if (arsOk()) cerrarArsenal(); });
+clic('b-ars-equipar', () => { if (!arsOk() || !tiene.has(arsenalVer)) return; elegirArma(arsenalVer); sonido.rueda && sonido.rueda('ok'); pintarArsenal(); });
+clic('b-ars-insp', () => { if (!arsOk() || !tiene.has(arsenalVer)) return; if (arsenalVer !== armaSel) elegirArma(arsenalVer, true); arsenalDesde = 'juego'; cerrarArsenal(); inspeccionar(); });
 document.querySelectorAll('.volver').forEach(b => b.addEventListener('click', () => { sonido.clic(); mostrar(volverA); }));
 function mostrarRecord() {
   pintarDiario();
@@ -2644,7 +2879,17 @@ function animarArma(dt) {
   const bk = 1 - 0.8 * adsK, bobX = Math.cos(J.bob) * 0.012 * J.mov * bk, bobY = (-Math.abs(Math.sin(J.bob)) * 0.016 * J.mov + Math.sin(tiempo * 1.6) * 0.003) * bk;
   kick *= Math.exp(-dt * 14);
   let px = b.x * k + bobX + swayX * (1 - 0.6 * adsK), py = b.y + bobY + swayY * (1 - 0.6 * adsK), pz = b.z, rx = 0, ry = a.id === 'pistola' || a.id === 'revolver' ? 0.16 : 0, rz = 0; // las cortas, giradas hacia el centro: se ve el costado y no solo la cola
-  if (a.tipo === 'fuego') {
+  const u12 = m.userData.v12 ? m.userData : null;
+  if (u12) { // v12: pose y mecanismos de vista12.js (el balanceo lo hace ella)
+    const V = u12.vista; px = b.x * k + V.x + swayX * (1 - 0.6 * adsK); py = b.y + V.y + swayY * (1 - 0.6 * adsK); pz = b.z + V.z; rx = V.rx || 0; ry = V.ry; rz = V.rz;
+    if (inspT > 0) inspT = Math.max(0, inspT - dt);
+    correS += ((J.mov > 0.99 && (teclas.ShiftLeft || teclas.ShiftRight || mandoCorre || movil && J.mov > 0.99) && recargaT <= 0 && !disparando ? 1 : 0) - correS) * Math.min(1, dt * 8);
+    const o = animar12(m, a.id, { t: tiempo, kick, tiros: tirosN, cdP: 1 - Math.max(0, cdArma) / cadenciaDe(a), recP: recargaT > 0 ? 1 - recargaT / recargaTotal : -1, recN, recVacio, cargados: cargador[a.id],
+      insp: inspT > 0 ? 1 - inspT / INSP_T : -1, mov: J.mov, bob: J.bob, corre: correS, ads: adsK, cambio: cambioT > 0 ? cambioT / CAMBIO_T : 0 });
+    px += o.px; py += o.py; pz += o.pz; rx += o.rx; ry += o.ry; rz += o.rz; for (const e of o.ev) eventoArma(a.id, e);
+    if (vainaPend > 0 && (vainaPend -= dt) <= 0) vainaArma(false, 0.4);
+    m.userData.flash.visible = flashT > 0; m.userData.flash.material.rotation = Math.random() * 6; animarFogonazo(m, a);
+  } else if (a.tipo === 'fuego') {
     pz += kick * 0.07; rx += kick * (a.retroceso * 1.6 + 0.08); py += kick * 0.015;
     const car = m.userData.car || (m.userData.car = m.getObjectByName('cargador') || null), tam = m.userData.tam || (m.userData.tam = m.getObjectByName('tambor') || null);
     if (car && car.userData.y0 === undefined) car.userData.y0 = car.position.y;
@@ -2697,13 +2942,13 @@ function animarArma(dt) {
       m.traverse(o => { if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return; const P = o.geometry.attributes.position, M4 = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
         for (let q = 0; q < P.count; q++) { v.fromBufferAttribute(P, q).applyMatrix4(M4); if (v.z < 0.06 && v.z > -0.9 && Math.abs(v.x) < 0.03 && v.y > my && v.y < 0.2) my = v.y; } });
       u.adsY = my > -1 ? my : 0.06; }
-    const e = adsK * adsK * (3 - 2 * adsK), sc = aspecto < 0.8 ? 0.62 : 0.8;
+    const e = adsK * adsK * (3 - 2 * adsK), sc = (aspecto < 0.8 ? 0.62 : 0.8) * (u.vista ? u.vista.esc : 1);
     px += (0 - px) * e; py += (-(u.adsY * sc) - 0.024 - py) * e; pz += (-0.37 - pz) * e; ry *= 1 - e; rz *= 1 - e; rx *= 1 - 0.55 * e;
   }
   if (lanzT > 0) { const q = 1 - lanzT / LANZ_T, s = Math.sin(Math.min(1, q / 0.85) * Math.PI); py -= s * 0.22; rx -= s * 0.45; px += s * 0.06; }
   animarLanz();
-  if (cambioT > 0) { const q = cambioT / 0.3, s = Math.sin(q * Math.PI); py -= s * 0.35; rx -= s * 0.6; rz += (q > 0.5 ? 1 : -1) * s * 0.25; } // baja una, sube la otra con un giro
-  const vert = aspecto < 0.8; soporte.scale.setScalar(vert ? 0.62 : 0.8);
+  if (cambioT > 0 && !u12) { const q = cambioT / CAMBIO_T, s = Math.sin(q * Math.PI); py -= s * 0.35; rx -= s * 0.6; rz += (q > 0.5 ? 1 : -1) * s * 0.25; } // baja una, sube la otra con un giro
+  const vert = aspecto < 0.8; soporte.scale.setScalar((vert ? 0.62 : 0.8) * (u12 ? u12.vista.esc : 1));
   soporte.position.set(px, py - (vert ? 0.03 : 0), pz); soporte.rotation.set(rx, ry, rz);
   vmFlashLuz.intensity = flashT > 0 ? 6 : 0;
   cuadroEstela(dt);
@@ -2777,16 +3022,18 @@ function cuadro(ahora, sinRender) {
   }
   if (lienzo.clientWidth !== vistaW || lienzo.clientHeight !== vistaH) redimensionar();
   const c0 = performance.now();
-  let dt = Math.min(0.25, (ahora - ultimo) / 1000); ultimo = ahora;
+  let dt = Math.max(0, Math.min(0.25, (ahora - ultimo) / 1000)); ultimo = ahora; // v12: nunca negativo (un rAF con sello viejo después de una tarea larga dejaba el acumulador en −4 s)
   mando.poll(dt);
   if (modoHist) hist.cuadro(dt);
   if (modoContra && estado === 'jugando') { poner('oleada', 'text', `⏱ ${Math.max(0, contraT).toFixed(1)} s · Nivel ${oleada}`); $('oleada').classList.toggle('apuro', contraT < 10); }
   if (armeriaVer) previewArmeria(ahora / 1000);
+  cuadroRueda(dt, ahora / 1000);
   let pasos = 0, alfa = 1;
   if (parada > 0) { parada -= dt; acum = PASO * 0.999; } // hit-stop: el mundo se frena unos milisegundos (se ve el último paso)
   else if (estado === 'jugando' || estado === 'fin' || estado === 'inicio' || estado === 'escena') {
-    if (lenta > 0) { lenta -= dt; acum += dt * (lenta > 0.25 ? 0.3 : 0.3 + (0.25 - lenta) / 0.25 * 0.7); } else
-    acum += dt;
+    const esc = ruedaK; // v12: con la rueda abierta el mundo va en cámara lenta
+    if (lenta > 0) { lenta -= dt; acum += dt * esc * (lenta > 0.25 ? 0.3 : 0.3 + (0.25 - lenta) / 0.25 * 0.7); } else
+    acum += dt * esc;
     while (acum >= PASO && pasos < MAX_PASOS) { simular(PASO); acum -= PASO; pasos++; }
     if (pasos === MAX_PASOS && acum >= PASO) acum = PASO * 0.999; // el aparato no da: cámara lenta en vez de congelarse
   }
@@ -2858,7 +3105,9 @@ function cuadro(ahora, sinRender) {
   if (OBJ.activo || marcasObjN) marcarAtacantes();
   fis.posarTodos(alfa);
   interpolarZombis(alfa, true);
-  horda.dibujar(zombis);
+  gGente.visible = modoMVD;
+  if (modoMVD) { gente.update(dt * ruedaK, ahora / 1000, J.pos.x, J.pos.z, dlgN); camDialogo(dt); }
+  horda.dibujar(modoMVD ? listaDibujo() : zombis);
   interpolarZombis(alfa, false);
   gSangre.attributes.position.needsUpdate = true;
   animarArma(dt); efectosArma(dt);
@@ -3427,6 +3676,7 @@ function jugarMVD(continuar) {
     for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
     mvdNoche = null; mvdZona = ''; mvdLocal = null; mvdCerca = null; mvdGuardT = 0; mvdSpawnT = 0; bajas = R.bajas || 0;
     colocarZombisMVD(R); mundo.setAlba(nocheDe(R.t) ? 0 : 0.9);
+    gente.reset(); for (const c of mvd.cosas) if (c.tipo === 'npc' && c.id[0] === 'g') { const n = gente.get(c.npc.id); c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = n.def.donde.local ? mvd.locales.find(l => l.id === n.def.donde.local) : null; } genteT = 0; simGente(0, nocheDe(R.t));
     if (R.guia === undefined) R.guia = R.x === null ? 0 : 3;
     sonido.viento(true); mvdAmbT = 4; mvdObjTxt = '';
     if (R.x === null && !R.introVista) empezarIntro();
@@ -3444,18 +3694,82 @@ function spawnEn(tipo, x, z, opt = {}) {
   zom.sube = false; zom.g.position.set(x, pisoEn(x, z), z);
   zom.tirado = opt.modo === 'tirado'; zom.encerrado = opt.local || null; zom.caliente = opt.caliente || null; zom.fijoMVD = true;
   zom.alerta = zom.tirado || zom.encerrado ? 0 : (opt.alerta || 0); zom.velMult = zom.tirado || zom.encerrado ? 0 : 0.55;
+  // v12: la ropa según el lugar (oficios del barrio) y una diferencia chica de juego por oficio
+  zom.velOficio = 1; zom.lugar = opt.lugar || null; zom.deLocal = opt.local || null;
+  const at = opt.atuendo ? { atuendo: opt.atuendo, cuerpo: opt.cuerpo || 'comun' } : opt.lugar && atuendoLugar(opt.lugar, zom.tipo);
+  if (at) { vestirZombi(zom, zom.tipo, at); const O = OFICIO[at.atuendo]; if (O) { zom.vida *= O.vida || 1; zom.vidaMax = zom.vida; zom.velOficio = O.vel || 1; } }
   return zom;
 }
+// v12: acontecimientos del barrio (cada 1.5–2.5 min): una caja de la Cruz Roja que tira un helicóptero (con dos
+// finados que la rondan), una alarma que salta sola y arrastra a los de la zona, o una manada errante que cruza el barrio de noche.
+let mvdEvT = 75, mvdCaja = null, mvdEvN = 0;
+const cajaCR = (() => {
+  const g = new THREE.Group(), mB = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.8 }), mR = new THREE.MeshStandardMaterial({ color: 0xc8202a, roughness: 0.7 });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.8), mB); b.position.y = 0.375; g.add(b);
+  for (const [x, z, w, d] of [[0, 0.401, 0.42, 0.01], [0, -0.401, 0.42, 0.01], [0.551, 0, 0.01, 0.42], [-0.551, 0, 0.01, 0.42]]) { g.add(new THREE.Mesh(new THREE.BoxGeometry(w || 0.14, 0.14, d || 0.14), mR).translateX(x).translateZ(z).translateY(0.42)); g.add(new THREE.Mesh(new THREE.BoxGeometry(w ? 0.14 : 0.012, 0.42, d ? 0.14 : 0.012), mR).translateX(x).translateZ(z).translateY(0.42)); }
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshStandardMaterial({ color: 0xd84a20, roughness: 1, side: THREE.DoubleSide })); p.rotation.set(-Math.PI / 2 + 0.05, 0, 0.6); p.position.set(0.9, 0.03, 0.7); g.add(p); // el paracaídas tirado
+  g.visible = false; scene.add(g); return g;
+})();
+function acontecimientosMVD(R, dt, noche) {
+  if (mvdCaja && mvdCaja.c.abierto) { cajaCR.visible = false; mvdCaja = null; }
+  if ((mvdEvT -= dt) > 0 || R.t < 60) return;
+  mvdEvT = 90 + Math.random() * 60;
+  const pts = (mvd.barrio.eventos || []).filter(p => { const d2 = (p.x - J.pos.x) ** 2 + (p.z - J.pos.z) ** 2; return d2 > 22 * 22 && d2 < 75 * 75 && !enVistaMVD(p.x, p.z) && posValida(p.x, p.z); });
+  if (!pts.length) return;
+  const P = pts[Math.random() * pts.length | 0], zona = mvd.zona(P.x, P.z).nombre, r = Math.random();
+  let vivosE = 0; for (const z of zombis) if (z.vivo) vivosE++;
+  if (!noche && !mvdCaja && r < 0.5) {
+    const id = 'ev' + (++mvdEvN), c = { id, tipo: 'cont', mueble: 'la caja de la Cruz Roja', botin: ['botiquin', 'balas', 'molotov'][Math.random() * 3 | 0], p: new THREE.Vector3(P.x, 0, P.z + 0.65), y: mvd.sueloEn(P.x, P.z) + 0.6, abierto: false };
+    mvd.cosas.push(c); mvdCaja = { c }; cajaCR.position.set(P.x, mvd.sueloEn(P.x, P.z), P.z); cajaCR.rotation.y = Math.random() * 6; cajaCR.visible = true;
+    for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28, q = puntoLibre(P.x + Math.cos(a) * 3.5, P.z + Math.sin(a) * 3.5); if (q && vivosE + k < 49) spawnEn('normal', q[0], q[1], { lugar: 'barrio' }); }
+    sonido.helicoptero ? sonido.helicoptero() : sonido.sirena(0.05); aviso('🚁 Un helicóptero tiró una caja de la Cruz Roja por ' + zona); mvd.refrescar(tiempo); return;
+  }
+  if (!noche || r < 0.75) {
+    const a = mvd.barrio.autosAlarma[Math.random() * mvd.barrio.autosAlarma.length | 0];
+    if (a && (a.x - J.pos.x) ** 2 + (a.z - J.pos.z) ** 2 > 20 * 20) { oir(a.x, a.z, 40); sonido.pito ? sonido.pito(0.4) : sonido.sirena(0.03); aviso('🚨 Saltó una alarma por ' + mvd.zona(a.x, a.z).nombre + ': los finados van para allá'); }
+    return;
+  }
+  // de noche: una manada errante de 3–4 que cruza de un punto a otro
+  let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
+  if (vivos > 46) return;
+  const D = pts[Math.random() * pts.length | 0], n = 3 + (Math.random() * 2 | 0);
+  for (let k = 0; k < n; k++) { const q = puntoLibre(P.x + (Math.random() - 0.5) * 3, P.z + (Math.random() - 0.5) * 3); if (!q) continue; const z = spawnEn(Math.random() < 0.3 ? 'corredor' : 'normal', q[0], q[1], { lugar: 'barrio' }); if (z) { z.casaX = D.x + (Math.random() - 0.5) * 4; z.casaZ = D.z + (Math.random() - 0.5) * 4; z.wT = 0; } }
+  aviso('Se oyen pasos arrastrados por ' + zona + '…');
+}
+// v12: un punto libre cerca (si cae arriba de un auto o un banco, se corre en espiral)
+function puntoLibre(x, z) {
+  if (libre(x, z, 0.45)) return [x, z];
+  for (let r = 0.8; r < 4.5; r += 0.7) for (let a = 0; a < 6.28; a += 0.7) { const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r; if (libre(nx, nz, 0.45) && posValida(nx, nz)) return [nx, nz]; }
+  return null;
+}
+function ponerZombiMVD(s) { const p = s.local ? [s.x, s.z] : puntoLibre(s.x, s.z); return p ? spawnEn(s.tipo, p[0], p[1], s) : null; }
 function colocarZombisMVD(R) {
+  const dia = diasDe(R.t); mvdPend = [];
   for (const s of mvd.zombis) {
     if (s.caliente === 'plaza' && R.eventos && R.eventos.plaza === 'hecho') continue;
-    spawnEn(s.tipo, s.x, s.z, s);
+    if ((s.dia || 1) > dia) continue;
+    ponerZombiMVD(s);
   }
+  R.diaPob = dia;
+}
+// v12: cada día nuevo llegan más (los que traen ese día), siempre fuera de la vista y sin pasar el tope
+let mvdPend = [], mvdPendT = 0;
+function poblarDiaMVD(R, dt) {
+  const dia = diasDe(R.t);
+  if (dia > (R.diaPob || 1)) {
+    for (const s of mvd.zombis) if ((s.dia || 1) > (R.diaPob || 1) && (s.dia || 1) <= dia && !(s.caliente === 'plaza' && R.eventos.plaza === 'hecho')) mvdPend.push(s);
+    R.diaPob = dia; if (mvdPend.length) aviso('Se ven más finados por el barrio');
+  }
+  if (!mvdPend.length || (mvdPendT -= dt) > 0) return;
+  mvdPendT = 1.5;
+  let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
+  if (vivos >= Math.min(48, 44 + dia * 2)) return; // tope: nunca satura (las alcantarillas de noche llegan hasta 50)
+  for (let i = 0; i < mvdPend.length; i++) { const s = mvdPend[i]; if (enVistaMVD(s.x, s.z)) continue; mvdPend.splice(i, 1); ponerZombiMVD(s); return; }
 }
 let mvdRefT = 18;
 function simMVD(dt) {
   const R = mvdRun;
-  if (mvdIntro) { const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.vida = J.vidaMax; disparando = false; mvd.update(tiempo, dt, camera.position.x, camera.position.z, true); return; }
+  if (mvdIntro) { simGente(dt, true); const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.vida = J.vidaMax; disparando = false; mvd.update(tiempo, dt, camera.position.x, camera.position.z, true); return; }
   R.t += dt;
   const zn = mvd.zona(J.pos.x, J.pos.z), noche = nocheDe(R.t);
   if (noche !== mvdNoche) {
@@ -3473,12 +3787,17 @@ function simMVD(dt) {
     let cerca = 0; for (const z of zombis) if (z.vivo && (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2 < 625) cerca++;
     if (cerca && r < 0.5) sonido.gemido(0.04 + Math.min(4, cerca) * 0.012); else if (r < (noche ? 0.85 : 0.7)) sonido.perro(noche ? 0.05 : 0.03); else if (r > 0.94) sonido.sirena(0.03); }
   guiaMVD(R, L);
+  simGente(dt, noche);
+  poblarDiaMVD(R, dt);
+  acontecimientosMVD(R, dt, noche);
   for (const z of zombis) {
     if (!z.vivo) continue;
     const d2 = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2;
     if (z.encerrado) {
       const tranca = mvd.puertas.find(q => q.id === z.encerrado && !q.abierto);
-      if (!tranca || (L && L.id === z.encerrado)) { z.encerrado = null; z.alerta = 9; z.velMult = 1; z.despierto = true; }
+      // sin puerta con tranca (el boliche): queda quieto adentro hasta que entrás, te le acercás o lo lastimás (antes salía corriendo apenas arrancaba la partida)
+      const suelta = tranca ? (L && L.id === z.encerrado) : ((L && L.id === z.encerrado) || d2 < 4.5 * 4.5 || z.vida < z.vidaMax);
+      if (suelta) { z.encerrado = null; z.alerta = 9; z.velMult = 1; z.despierto = true; }
       else { z.velMult = 0; z.alerta = 0; }
       continue;
     }
@@ -3525,7 +3844,7 @@ function simMVD(dt) {
   // v10.1: niebla (de noche y en Punta Carretas), zona segura de los comerciantes, la horda de la plaza
   const nieb = MAPA.atmo.densidad * (noche ? 2.2 : 1) * (zn.caliente ? 1.25 : 1); scene.fog.density += (nieb - scene.fog.density) * Math.min(1, dt * 0.6);
   if ((mvdTiroT -= dt) <= 0) for (const C of mvd.comerciantes) { if (C.id === 'chela' || C.id === 'facu') continue; for (const z of zombis) { if (!z.vivo || z.T.jefe) continue; const dx = z.g.position.x - C.centro.x, dz = z.g.position.z - C.centro.z, d2 = dx * dx + dz * dz; if (d2 < 8.5 * 8.5) {
-      const p0 = pesos, dl = Math.sqrt(d2) || 1; herir(z, 9999, true, { x: dx / dl, y: 0, z: dz / dl }, 2); pesos = p0; sonido.revolver(); mvdTiroT = 0.55;
+      const p0 = pesos, dl = Math.sqrt(d2) || 1; herir(z, 9999, true, { x: dx / dl, y: 0, z: dz / dl }, 2); pesos = p0; sonido.revolver(); mvdTiroT = 0.55; gente.disparo(C.id, z.g.position.x, z.g.position.z);
       if (tiempo > mvdNpcAviso && (C.centro.x - J.pos.x) ** 2 + (C.centro.z - J.pos.z) ** 2 < 900) { mvdNpcAviso = tiempo + 6; aviso(C.nombre + ': ' + ['¡Fuera de acá, finado!', '¡Andá a morder a la DGI!', '¡Acá no se fía ni se muerde!', '¡Tomá, bicho!'][Math.random() * 4 | 0]); } break; } } if (mvdTiroT > 0) break; }
   if ((radioT -= dt) <= 0) { radioT = 70 + Math.random() * 50; aviso(RADIO[Math.random() * RADIO.length | 0]); }
   const pz = mvd.cosas.find(q => q.id === 'alijo1');
@@ -3549,7 +3868,7 @@ function usarMVD(c) {
     if (falta.length) { aviso('Te falta ' + falta.map(k => PIEZAS[k]).join(', ')); sonido.clic(); return; }
     ganarMVD(); return;
   }
-  if (c.tipo === 'npc') { abrirTrueque(c.npc); return; }
+  if (c.tipo === 'npc') { const n = gente.get(c.npc.id); if (n && n.visible) abrirDialogo(n); else abrirTrueque(c.npc); return; }
   if (c.tipo === 'puerta') {
     const P = c.puerta;
     if (P.tipo === 'rompible') { mvd.abrirPuerta(P.id); oir(c.p.x, c.p.z, 40); sonido.portazo ? sonido.portazo() : sonido.golpe(); aviso('¡Echaste la puerta! Hiciste un ruido de mil demonios'); }
@@ -3604,8 +3923,9 @@ function ganarMVD() {
   sonido.victoria(); mundo.fuegos(4); mundo.setAlba(1); capaJuego(false); $('mvd-hud').classList.add('oculto'); $('franjas').classList.add('on');
   mvdEsc = { t: 0, msg: 0 }; scene.fog.density = MAPA.atmo.densidad;
   $('fin').classList.add('victoria'); $('fin-titulo').textContent = '¡Te fuiste de Montevideo!';
-  $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.`;
-  $('fin-stats').innerHTML = [[bajas, 'zombis'], [R.notas.length + '/' + NOTAS.length, 'notas'], [R.secretos.length + '/' + SECRETOS.length, 'secretos'], [R.abiertos.length, 'cosas revisadas']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
+  const GG = R.gente || {}, salvados = [GG.silvia && GG.silvia.estado === 'furgon' ? 'la maestra Silvia y dos gurises de 4º' : '', GG.marta && GG.marta.estado === 'curada' ? 'Marta, la farmacéutica' : ''].filter(Boolean);
+  $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.` + (salvados.length ? `<br>En la caja del furgón van con vos: <b>${salvados.join(' y ')}</b>.` : '');
+  $('fin-stats').innerHTML = [[bajas, 'zombis'], [R.notas.length + '/' + NOTAS.length, 'notas'], [R.secretos.length + '/' + SECRETOS.length, 'secretos'], [R.abiertos.length, 'cosas revisadas'], [Object.values(R.gente || {}).filter(e => e.rep > 0).length, 'vecinos que te deben una']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
   $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min`; $('b-otra').textContent = 'Nueva partida';
   setTimeout(() => { mostrar('fin'); capaJuego(false); $('franjas').classList.remove('on'); }, 8200);
 }
@@ -3636,6 +3956,113 @@ function ofertasDe(id) {
   return [];
 }
 let tqC = null;
+// ---- v12: diálogos con la gente del barrio ----
+let dlgN = null, dlgResp = '', dlgCam = null;
+const G_DLG = {
+  get R() { return mvdRun; }, get dia() { return diasDe(mvdRun.t); }, get noche() { return nocheDe(mvdRun.t); },
+  pesos: () => pesos, gastar(n) { pesos = Math.max(0, pesos - n); }, darPlata(n) { pesos += n; },
+  chatarra: () => vallasN, gastarChatarra(n) { vallasN = Math.max(0, vallasN - n); }, darChatarra(n) { vallasN += n; },
+  curar(n) { J.vida = Math.min(J.vidaMax, J.vida + n); }, blindaje(n) { J.blindaje = Math.min(100, J.blindaje + n); },
+  darBalas(n) { darBalas(n); }, darBalasArma(id, n) { if (tiene.has(id) && reserva[id] !== Infinity) reserva[id] = (reserva[id] || 0) + n; else if (!tiene.has(id)) { mvdRun.balasGuardadas = mvdRun.balasGuardadas || {}; mvdRun.balasGuardadas[id] = (mvdRun.balasGuardadas[id] || 0) + n; } },
+  darLanz(t, n) { lanzN[t] = (lanzN[t] || 0) + n; hudLanz(); },
+  pista(id) { pista(id); }, llave(k) { const R = mvdRun; R.llaves = R.llaves || []; if (!R.llaves.includes(k)) R.llaves.push(k); },
+  revelar(q) { const R = mvdRun; R.revelado = R.revelado || []; if (!R.revelado.includes(q)) R.revelado.push(q); },
+  aviso(t) { aviso(t); }, mensaje(t, st) { mensaje(t, st, false, 2.4); }, sonido(k) { if (sonido[k]) sonido[k](); },
+  lanz: t => lanzN[t] || 0, vidaMax(n) { J.vidaMax += n; J.vida = J.vidaMax; }, deLocalVivos: id => zombis.filter(z => z.vivo && z.deLocal === id).length,
+  armaActual: () => armaSel, piezas: () => mvdRun.piezas.length, bajas: () => bajas,
+  // un vivo te tira: daño, ruido que atrae finados y la gente se cubre
+  disparoNpc(n, dano) { n.apunta = 1; gente.disparo(n.id, J.pos.x, J.pos.z); sonido.revolver(); dlgTiro = { n, dano, t: 0.35 }; oir(n.p.x, n.p.z, 45); gente.ruido(n.p.x, n.p.z, 25); },
+  mudarAlFurgon(ids) { const R = mvdRun; R.alFurgon = (R.alFurgon || []).concat(ids); }
+};
+let dlgTiro = null;
+function abrirDialogo(n) {
+  if (!n || estado !== 'jugando') return;
+  const E = estadoDe(G_DLG, n.id); E.dVisto = E.dVisto || diasDe(mvdRun.t);
+  dlgN = n; dlgResp = '';
+  estado = 'pausa'; soltarControles(); disparando = false; if (document.pointerLockElement) document.exitPointerLock();
+  // la cámara se da vuelta suave hacia la cara del que habla
+  const hx = n.p.x - J.pos.x, hz = n.p.z - J.pos.z, hy = n.y + 1.45 * n.esc + n.A.gy * n.esc - (J.pos.y + 1.6);
+  dlgCam = { yaw: Math.atan2(-hx, -hz), pitch: Math.max(-0.5, Math.min(0.3, Math.atan2(hy, Math.hypot(hx, hz)))) };
+  sonido.clic(); pintarDialogo(); mostrar('dialogo'); document.body.classList.add('con-dialogo');
+}
+function camDialogo(dt) {
+  if (!dlgCam || !dlgN) return;
+  let d = dlgCam.yaw - J.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const k = Math.min(1, dt * 5);
+  J.yaw += d * k; J.pitch += (dlgCam.pitch - J.pitch) * k;
+}
+function pintarDialogo() {
+  const n = dlgN; if (!n) return;
+  const D = dialogo(n, G_DLG), E = estadoDe(G_DLG, n.id);
+  $('dlg-nom').textContent = n.def.nombre; $('dlg-tit').textContent = n.def.titulo;
+  $('dlg-linea').textContent = '«' + (dlgResp || D.linea) + '»';
+  $('dlg-plata').textContent = `$ ${pesos} · 🧉 ${mvdRun.mates} · chatarra ${vallasN} · ❤ ${Math.ceil(J.vida)}`;
+  const box = $('dlg-ops'); box.innerHTML = '';
+  D.opciones.forEach((o, i) => {
+    const b = document.createElement('button'); b.className = 'sec dlg-op'; b.disabled = !!o.no;
+    b.innerHTML = `<kbd>${i + 1}</kbd> ${o.t}${o.nota ? ` <small>· ${o.nota}</small>` : ''}`;
+    b.onclick = e => { e.preventDefault(); elegirDialogo(o); };
+    box.appendChild(b);
+  });
+}
+function elegirDialogo(o) {
+  const n = dlgN; if (!n || o.no) return;
+  const E = estadoDe(G_DLG, n.id), r = o.f();
+  E.charlas = (E.charlas || 0) + 1;
+  hudLanz(); hud(); guardarMVD();
+  if (r === 'fin') { cerrarDialogo(); return; }
+  if (r === 'trueque') { const C = mvd.comerciantes.find(q => q.id === n.id); cerrarDialogo(true); if (C) abrirTrueque(C); return; }
+  dlgResp = r || ''; sonido.clic(); pintarDialogo();
+  if (dlgTiro) { cerrarDialogo(); }
+}
+function cerrarDialogo(sinSeguir) {
+  if (!dlgN) return;
+  dlgN.habla = 0.6; dlgN = null; dlgCam = null; document.body.classList.remove('con-dialogo'); ocultar('dialogo');
+  if (!sinSeguir) seguir();
+}
+clic('b-dlg-chau', () => cerrarDialogo());
+addEventListener('keydown', e => {
+  if (!dlgN) return;
+  if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cerrarDialogo(); return; }
+  const k = e.code.match(/^(?:Digit|Numpad)([1-9])$/); if (!k) return;
+  const b = $('dlg-ops').children[+k[1] - 1]; e.preventDefault(); e.stopImmediatePropagation(); if (b && !b.disabled) b.click();
+}, true);
+// la vida de la gente: quién está, quién se fue, quién no aguantó (se llama desde simMVD)
+let genteT = 0;
+function simGente(dt, noche) {
+  if (dlgTiro && (dlgTiro.t -= dt) <= 0) { const d = dlgTiro.dano, nn = dlgTiro.n; nn.apunta = 0.6; dlgTiro = null; recibirDano(d, nn.p.x, nn.p.z); aviso('¡Te dieron un tiro!'); }
+  if ((genteT -= dt) > 0) return; genteT = 0.5;
+  const R = mvdRun, dia = diasDe(R.t);
+  // v12: lo que tiene dueño vivo (la caja del mostrador de Don Tito) no se saquea delante de él; si lo asaltaste con un fierro, te la deja
+  for (const c of mvd.cosas) if (c.dueno) { const n = gente.get(c.dueno), E = (R.gente || {})[c.dueno] || {}; c.visible = !(n && n.visible) || !!E.caja; }
+  for (const n of gente.lista) {
+    const E = (R.gente || {})[n.id] || {}; let vis = true;
+    if (n.def.soloDia && noche) vis = false;
+    if (n.id === 'chueco' && E.estado === 'huyo' && E.dHuyo === dia) vis = false;
+    if (n.id === 'marta') {
+      if (E.estado === 'curada') { n.pose = 'parado'; n.def.rol = 'comerciante'; n.z.manchas[0].scale.setScalar(0.001); }
+      else if (E.estado === 'convertida') vis = false;
+      else { n.z.manchas[0].scale.setScalar(0.09); n.z.manchas[0].position.set(0.05, 0.25, 0.152); n.z.cSangre.setHex(0x7a1010);
+        // si la viste y la dejaste, aguanta hasta la noche siguiente; después no
+        if (E.dVisto && dia >= E.dVisto + 1 && noche && !E.estado) { E.estado = 'convertida'; vis = false; const z = spawnEn('normal', n.p.x, n.p.z, { alerta: 0, local: 'farmacia' }); if (z) { vestirZombi(z, 'normal', { atuendo: 'oficinista' }); z.cRemera.setHex(0xf2f2f2); z.encerrado = null; } if ((n.p.x - J.pos.x) ** 2 + (n.p.z - J.pos.z) ** 2 < 900) aviso('Se oye un grito en la farmacia…'); guardarMVD(); }
+      }
+    }
+    if ((n.id === 'silvia' || n.id === 'lucia' || n.id === 'mateo')) {
+      const S = (R.gente || {}).silvia || {};
+      if (!S.comida && dia >= 4) { vis = false; if (!S.idos) { S.idos = true; R.gente = R.gente || {}; R.gente.silvia = S; } }
+      if (S.estado === 'furgon' && !n.enFurgon) { // se mudan al portón norte, junto al furgón
+        const k = ['silvia', 'lucia', 'mateo'].indexOf(n.id), e = mvd.barrio.escape; n.p.set(e.x - 2.2 + k * 1.1, 0, e.z - 4.6 + (k === 1 ? 0.4 : 0)); n.y = mvd.sueloEn(n.p.x, n.p.z); n.yaw = Math.PI; n.pose = k ? 'nene' : 'parado'; n.enFurgon = true;
+        const c = mvd.cosas.find(q => q.id === 'g' + n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw), 0, n.p.z + Math.cos(n.yaw)); c.L = null; }
+      }
+    }
+    if (n.id === 'nati') n.pose = E.estado === 'grave' ? 'herida' : E.estado === 'ayudada' ? 'parado' : 'asustado';
+    if (n.id === 'iglesias') n.pose = E.estado === 'rescatado' ? 'parado' : 'asustado';
+    if (n.id === 'tito') n.pose = E.estado === 'echado' ? 'parado' : 'mostrador';
+    if (n.id === 'walter') n.apunta = !E.estado || (E.estado === 'echado') ? Math.min(1, n.apunta + 0.2) : Math.max(0, n.apunta - 0.1);
+    if (n.id === 'chueco') n.apunta = E.estado === 'amigo' ? 0 : (E.pago === dia ? 0.1 : 0.55);
+    n.visible = vis;
+    const c = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === n.id); if (c) c.visible = vis;
+  }
+}
 function abrirTrueque(C) {
   if (mvdRun && mvdRun.guia === 2 && C.id === 'ruben') { mvdRun.guia = 3; sonido.objetivo(); }
   tqC = C; const R = mvdRun;
@@ -3675,7 +4102,7 @@ const RADIO = ['📻 «…el furgón del Flaco sigue en el portón norte, repito
 let radioT = 45;
 // ---- v11.1: apertura (Día 0) y objetivo guiado ----
 let mvdIntro = null, mvdAmbT = 4, mvdObjTxt = '';
-const _iv = (x, y, z) => new THREE.Vector3(x, y, 2500 + z);
+const _iv = (x, y, z) => { const p = mvd.aMundo(x, z); return new THREE.Vector3(p.x, y, p.z); }; // v12: barrio estirado
 const INTRO_POS = new THREE.CatmullRomCurve3([_iv(-30, 28, -6), _iv(-16, 22, 9), _iv(-4, 15, 3), _iv(-4, 10.5, -12), _iv(-4, 6.2, -27), _iv(-12, 3.4, -34.2)]);
 const INTRO_MIRA = new THREE.CatmullRomCurve3([_iv(-12, 2, 14), _iv(-10, 2, 14), _iv(-4, 2, -10), _iv(-4, 2, -30), _iv(-10, 2, -37), _iv(-12, 1.8, -40)]);
 const INTRO_TXT = [[3, 'RADIO CARVE · 03:12', '«Última transmisión. Se pide a los vecinos del Cordón y la Ciudad Vieja que no salgan de sus casas.»'],
@@ -3751,6 +4178,12 @@ function hudMVD(l, zn, noche) {
   g.clearRect(0, 0, W, W); g.fillStyle = 'rgba(10,14,22,0.72)'; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 1, 0, 7); g.fill();
   g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 2, 0, 7); g.clip();
   g.fillStyle = 'rgba(70,70,78,0.7)'; for (const Mz of mvd.barrio.cuadras) { const [x0, y0] = pt(Mz.x0, Mz.z0), [x1, y1] = pt(Mz.x1, Mz.z1); g.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); }
+  // v12: lo que te contó la gente queda marcado: zonas calientes (rojo), alcantarillas y portones (anillos), la valija
+  if (R.revelado && R.revelado.length) { const rv = R.revelado, todo = rv.includes('todo'), ZQ = { plaza: 'plaza', poli: 'e', dep: 'dep' };
+    g.fillStyle = 'rgba(255,40,30,0.22)'; g.strokeStyle = 'rgba(255,80,60,0.6)'; g.lineWidth = 1;
+    for (const q of mvd.barrio.zonas) { const k = Object.keys(ZQ).find(kk => ZQ[kk] === q.id); if (!k || !(todo || rv.includes(k))) continue; const P = [pt(q.x0, q.z0), pt(q.x1, q.z0), pt(q.x1, q.z1), pt(q.x0, q.z1)]; g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (const p of P) g.lineTo(p[0], p[1]); g.closePath(); g.fill(); g.stroke(); }
+    if (todo || rv.includes('refuerzos') || rv.includes('alcan')) { g.strokeStyle = 'rgba(255,140,60,0.9)'; g.lineWidth = 1.5; for (const q of mvd.refuerzos) { const [x, y] = pt(q.x, q.z); g.beginPath(); g.arc(x, y, q.tipo === 'alcantarilla' ? 3.5 : 5, 0, 6.3); g.stroke(); } }
+    if (rv.includes('valija')) { const c = mvd.cosas.find(q => q.id === 'alijo2'); if (c && !c.abierto) { const [x, y] = pt(c.p.x, c.p.z); g.strokeStyle = '#ffd040'; g.lineWidth = 2; g.strokeRect(x - 4, y - 4, 8, 8); } } }
   g.fillStyle = 'rgba(200,190,170,0.7)'; for (const L of mvd.locales) { const [x, y] = pt(L.centro.x, L.centro.z); g.fillRect(x - 4, y - 4, 8, 8); }
   for (const c of mvd.cosas) { if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'secreto' && !R.pistas.includes(c.s)) continue; const [x, y] = pt(c.p.x, c.p.z), k = c.tipo === 'npc' ? 5 : 3; g.fillStyle = c.tipo === 'bote' ? '#ff4a3a' : c.tipo === 'npc' ? '#40e0ff' : c.tipo === 'secreto' ? '#50ff80' : c.tipo === 'nota' || c.tipo === 'mision' ? '#e8eef8' : (R.radio && (c.botin || '').startsWith('pieza:')) ? '#ffd040' : 'rgba(255,200,80,0.55)'; g.fillRect(x - k / 2, y - k / 2, k, k); }
   g.fillStyle = '#ff3030'; for (const z of zombis) if (z.vivo) { const [x, y] = pt(z.g.position.x, z.g.position.z); g.fillRect(x - 1.5, y - 1.5, 3, 3); }
@@ -3776,18 +4209,18 @@ clic('b-mvd-nueva', () => { const P = perfilMVD(); if (P.run && !confirm('¿Empe
 clic('b-mvd-notas', () => abrirNotas(-1, false));
 clic('b-mvd-volver', () => mostrar('inicio'));
 
-window.__rz = { mvdX: { posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
+window.__rz = { mvdX: { gente, abrirDialogo: id => abrirDialogo(gente.get(id)), get dlg() { return dlgN ? dlgN.id : null; }, elegirDlg: i => { const b = $('dlg-ops').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, matarLocal(id) { for (const z of zombis.slice()) if (z.vivo && z.deLocal === id) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD() }, soltarPickup, gx: { herir(i, dano, cab, melee, arma, parte) { const z = zombis.filter(q => q.vivo)[i]; if (!z) return false; _d.set(-Math.sin(J.yaw), 0, -Math.cos(J.yaw)); herir(z, dano, cab, _d, 4, melee, arma, parte); window.__gz = z; return true; }, info() { return { z: [window.__gz].filter(Boolean).map(q => ({ v: q.vivo, sc: q.sinCabeza, sb: q.sinBrazo.slice(), sp: q.sinPierna.slice(), f: Object.keys(q.f).filter(k => q.f[k] && /^(mun|h[TPB]|ojoCol|faldon)/.test(k)) })), chorros: chorros.filter(c => c.t > 0).length, gibs: ef.gibsActivos, marcas: fis.marcas.activas, arma: +sangreArma.toFixed(2), gore: AJ.gore }; }, setGore(g) { AJ.gore = g; }, ensuciar: ensuciarArma, pantalla: sangrePantalla, manchasVis: () => manchasArma.filter(m => m.visible).length },  recibirDanoTest(n) { recibirDano(n, J.pos.x + 1, J.pos.z); }, get diario() { return { hoy: desafiosHoy().map(d => d.id), ...estadoDiario() }; }, diarioSumar: diario, pintarDiario, aplicarPinta, get pinta() { return { ...perfil.pinta, manga: MATS_MANO[1].color.getHex(), piel: MATS_MANO[0].color.getHex() }; }, ponerValla, setVallas(n) { vallasN = n; hudLanz(); }, get vallas() { return { n: vallasN, vivas: vallasVivas, vida: vallas.filter(v => v.vida > 0).map(v => Math.round(v.vida)) }; }, soltarPerro, get perro() { return { activo: perro.activo, obj: perro.obj ? perro.obj.tipo : null, bajas: perro.bajas, d: +Math.hypot(perro.x - J.pos.x, perro.z - J.pos.z).toFixed(2), marcados: zombis.filter(z => z.vivo && z.marcaT > tiempo).length }; }, forzarEvento(t) { forzarEvento = t; }, get evento() { return { ev: eventoOla, osc: +CLIMA.oscuro.toFixed(2), flash: CLIMA.flash, luz: luzJugador.intensity, fog: scene.fog.density, climas: perfil.climas }; }, terminarEvento: terminarEventoOla, z91: () => zombis.filter(z => z.vivo).map(z => ({ t: z.tipo, acc: z.accion, prep: +z.prep.toFixed(2), carga: +z.cargaT.toFixed(2), g: z.grupo ? z.grupo.vivos : 0, furia: !!(z.grupo && z.grupo.furiaT > tiempo), lider: z.lider, eq: z.hinchaDe, pena: !!z.f.pena, barra: !!z.f.barra, murga: !!z.f.murga, ritmo: z.ritmoT > tiempo, d: +Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z).toFixed(1) })), get mareo() { return mareoT; }, get aturdidos() { return zombis.filter(z => z.vivo && z.aturdido > 0).length; }, get quemando() { return zombis.filter(z => z.vivo && z.quemaT > 0).length; }, get lanz() { return { ...lanzN, sel: lanzSel, t: lanzT, ristras: ristras.length, fuegos: jfx.fuegos.filter(f => f.t > 0).length }; }, lanzar, cambiarLanz, setLanz(m, p) { lanzN.molotov = m; lanzN.petardo = p; hudLanz(); }, get modelos() { return modelos; }, modelo: id => modelos[id], get flashT() { return flashT; }, get tirosN() { return tirosN; }, insp: () => inspeccionar(), get inspT() { return inspT; }, recargar: () => recargar(), get rec() { return { t: recargaT, tot: recargaTotal }; }, get estela() { return { v: estela.m.visible, n: estela.n, a0: estela.alfa[0], a6: estela.alfa[6], p: [...estela.pos.slice(0, 6)], cal: AJ.calidad, sw: swingT }; }, get contra() { return { modoContra, contraT, oleada, bajas, estado }; }, set contraT(v) { contraT = v; }, skinDe, skinLibre, aplicarSkin, revisarSkins, get armeriaVer() { return armeriaVer; }, get dbgT() { return { parada, acum, lenta, ultimo, estado, modoHist }; }, get escena() { return scene; }, get perfil() { return perfil; }, get hist() { return hist; }, get OBJ() { return OBJ; }, empezarCap(n) { empezarCapitulo(CAPITULOS[n - 1]); }, get perfilH() { return perfil.historia; }, get camEsc() { return camEscV; },
   /* v9 */ get culata() { return culataT; }, set mira(v) { apuntando = !!v; }, get mira() { return apuntando; }, get ads() { return adsK; }, get carga() { return { t: cargaT, lista: cargaLista }; }, get golpe() { return { ...golpeAct, paso: comboPaso, swingT, swingTot }; },
   ponerNivel(id, k, n) { (niveles[id] || (niveles[id] = {}))[k] = n; }, get fov() { return camera.fov; },
   get estado() { return estado; }, get oleada() { return oleada; }, set oleada(v) { oleada = v; }, get puntos() { return puntos; }, get bajas() { return bajas; },
   get pesos() { return pesos; }, set pesos(v) { pesos = v; hud(); }, get jefe() { return jefe && { tipo: jefe.tipo, vida: jefe.vida, max: jefe.vidaMax }; },
   get vida() { return J.vida; }, set vida(v) { J.vida = v; }, get dios() { return dios; }, set dios(v) { dios = v; }, get arma() { return armaSel; }, get desbloq() { return [...tiene]; },
-  get play() { return { modo: modoPlay, cfg: cfgPlay && { ...cfgPlay, tipos: cfgPlay.tipos.slice(), armas: cfgPlay.armas.slice(), jefesTipos: (cfgPlay.jefesTipos || []).slice() } }; }, get reserva() { return { ...reserva }; },
+  get play() { return { modo: modoPlay, cfg: cfgPlay && { ...cfgPlay, tipos: cfgPlay.tipos.slice(), armas: cfgPlay.armas.slice(), jefesTipos: (cfgPlay.jefesTipos || []).slice() } }; }, get reserva() { return { ...reserva }; }, set adsTest(v) { apuntando = !!v; }, get cargador() { return { ...cargador }; },
   get blindaje() { return J.blindaje; }, get ventajas() { return [...ventajas]; }, get niveles() { return JSON.parse(JSON.stringify(niveles)); },
   get vivos() { return zombis.filter(z => z.vivo).length; }, get porSalir() { return porSalir; }, get descanso() { return descanso; }, get S() { return S; }, perfil,
   get vista() { const v = new THREE.Vector2(); renderer.getSize(v); return { rw: v.x, rh: v.y, cw: lienzo.clientWidth, ch: lienzo.clientHeight, iw: innerWidth, ih: innerHeight, bw: renderer.domElement.width, bh: renderer.domElement.height }; },
   get medidas() { return { ...medidas, rafFps: raf.actual, rafMax: raf.max, limitado60 }; }, get pickups() { return poolPick.filter(p => p.t > 0).map(p => p.tipo); }, J, AJ,
-  zombis: () => zombis.filter(z => z.vivo).map(z => ({ sube: z.sube, tipo: z.tipo, vida: z.vida, prep: z.prep, x: z.g.position.x, y: z.g.position.y, z: z.g.position.z, d: Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z) })),
+  zombis: () => zombis.filter(z => z.vivo).map(z => ({ at: z.arte && z.arte.atuendo, lugar: z.lugar || null, cal: z.caliente || null, enc: !!z.encerrado, sube: z.sube, tipo: z.tipo, vida: z.vida, prep: z.prep, x: z.g.position.x, y: z.g.position.y, z: z.g.position.z, d: Math.hypot(z.g.position.x - J.pos.x, z.g.position.z - J.pos.z) })),
   apuntar(i = 0, cabeza = false) { // mira al zombi vivo más cercano (o al traído con traerZombi si i === 'traido')
     const v = i === 'traido' ? window.__rzZ : zombis.filter(z => z.vivo && !z.sube).sort((a, b) => a.g.position.distanceTo(J.pos) - b.g.position.distanceTo(J.pos))[i];
     if (!v) return false;

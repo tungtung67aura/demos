@@ -190,7 +190,7 @@ export const COMERCIANTES = [
 ];
 // misiones: quién la da, qué hay que traer y de dónde (local + x, z del local, o '@x,z' en el barrio)
 export const MISIONES = [
-  { id: 'brian', npc: 'chela', cosa: 'el celular de Brian', donde: ['almacen', -4.4, -0.5], lugar: 'el almacén de Don Tito',
+  { id: 'brian', npc: 'chela', cosa: 'el celular de Brian', donde: ['almacen', 1.9, 1.5], lugar: 'el almacén de Don Tito',
     pide: 'Mi nieto Brian se fue al almacén de Don Tito a buscar yerba y no volvió. Si encontrás su celular… algo sabré. Tengo cosas guardadas.',
     espera: '¿Y, m\'hijo? En el almacén de Don Tito, atrás del mostrador capaz. Andá con cuidado.',
     trae: '¡Es el de Brian! «Me voy con los del portón norte»… ¡Está vivo! Tomá, llevate esto, que yo no lo voy a usar.',
@@ -225,33 +225,32 @@ export function crearCalle(ctx) {
     g.push(caja(largo * 0.8, 0.08, 0.2, 0, 0.7, -0.05, 0x8a6a3a)); G(M, g); for (let t = -largo / 2; t <= largo / 2 + 0.01; t += 0.7) ctx.bloque(M, t, 0, 0.7, 0.5, 0.7); return M; };
   const out = [];
   for (const C of COMERCIANTES) {
-    let M, cara;
+    let M, cara, pie = null, pieRy = null;
     if (C.id === 'ruben') { M = marco(C.x, C.z, C.ry);
       G(M, [caja(3.2, 1.05, 0.6, 0, 0, -0.2, 0x8a6a3a), caja(3.4, 0.08, 2.6, 0, 2.4, 0.6, 0x9a9aa0), caja(0.08, 2.4, 0.08, -1.65, 0, -0.5, 0x5a5a5a), caja(0.08, 2.4, 0.08, 1.65, 0, -0.5, 0x5a5a5a), caja(3.3, 2.4, 0.08, 0, 0, 1.9, 0x9a9aa0, 0.8), caja(0.08, 2.4, 2.4, -1.65, 0, 0.7, 0x9a9aa0, 0.85), caja(0.08, 2.4, 2.4, 1.65, 0, 0.7, 0x9a9aa0, 0.85)]);
       G(M, productos(-1.4, 1.4, -0.2, [1.05], -1, 0.2)); for (let x = -1.5; x <= 1.5; x += 0.25) G(M, [caja(0.03, 1.3, 0.03, x, 1.05, -0.5, 0x3a3a3a)]);
       ctx.bloque(M, 0, 0.6, 3.4, 2.6, 2.4); ctx.cartel('RUBÉN · SE CAMBIA TODO', '#c83a2a', '#ffffff', 2.8, 0.36, 0, 2.6, -0.52, Math.PI, M);
       barricada(C.x - 2.2, C.z - 2.4, C.ry + 1.2, 3); barricada(C.x - 2.2, C.z + 2.4, C.ry - 1.2, 3); cara = [0, 0.6];
-      ctx.gente.push(...poner(persona({ remera: 0x2a5ab8, pantalon: 0x2a2a3a, piel: 0xd8a882, pelo: 0x2a1a10, bigote: true, gorro: 0xf4f4f4, mate: true }), 0, 0.5, Math.PI).map(g => g.applyMatrix4(M)));
+      pie = [0, 0.5];
     } else if (C.id === 'negra') { M = marco(C.x, C.z, C.ry);
       G(M, [caja(1.6, 0.9, 0.7, 0, 0, -0.1, 0x3a6a8a), caja(1.8, 0.05, 1.6, 0, 2.1, 0.3, 0xe8d8b8), caja(0.06, 2.1, 0.06, -0.85, 0, -0.4, 0x6a4a2a), caja(0.06, 2.1, 0.06, 0.85, 0, -0.4, 0x6a4a2a)]);
       for (let k = 0; k < 4; k++) G(M, [caja(0.32, 0.08, 0.12, -0.5 + k * 0.33, 0.92, -0.15, 0x8ab0c0)]); for (let k = 0; k < 3; k++) G(M, [caja(0.2, 0.3, 0.2, -0.5 + k * 0.5, 0.9, 0.15, 0xb83a2a)]);
       ctx.bloque(M, 0, 0.1, 1.6, 1.0, 1.0); ctx.cartel('LA NEGRA · PESCADO Y PÓLVORA', '#3a6a8a', '#ffffff', 1.6, 0.26, 0, 2.2, -0.45, Math.PI, M); cara = [0, 0.45];
-      ctx.gente.push(...poner(persona({ remera: 0xd83a8a, pantalon: 0x1a2a4a, piel: 0x6a4028, pelo: 0x111111, delantal: 0xe8e8e8 }), 0, 0.45, Math.PI).map(g => g.applyMatrix4(M)));
+      pie = [0, 0.45];
     } else if (C.id === 'pocho') { M = marco(C.x, C.z, C.ry);
       const g = [caja(2.0, 0.8, 5.0, 0, 0.35, 0, 0x7ab0c8), caja(1.9, 0.75, 1.6, 0, 1.15, -0.9, 0x7ab0c8, 0.9), caja(1.8, 0.5, 0.05, 0, 1.25, -1.72, 0x1a2a3a), caja(2.0, 0.5, 0.06, 0, 1.15, 2.45, 0x7ab0c8, 0.8), caja(1.9, 0.05, 2.6, 0, 1.15, 1.1, 0x6a5a4a)];
       for (const [a, b] of [[-1, -1.6], [1, -1.6], [-1, 1.6], [1, 1.6]]) g.push(pint(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 10).rotateZ(Math.PI / 2).translate(a * 0.95, 0.38, b), 0x111111));
       for (let k = 0; k < 5; k++) g.push(caja(0.4, 0.3, 0.3, -0.6 + (k % 3) * 0.45, 1.2, 0.5 + (k / 3 | 0) * 0.4, [0x5a5a5a, 0x8a6a3a, 0x3a5a3a][k % 3]));
       G(M, g); ctx.bloque(M, 0, 0, 2.0, 5.0, 1.6); G(M, [caja(1.6, 0.85, 0.7, -2.2, 0, -0.5, 0x6a4a2a), caja(0.3, 0.2, 0.2, -2.5, 0.85, -0.5, 0xc83a2a), caja(0.4, 0.06, 0.1, -1.9, 0.85, -0.6, 0x9a9a9a)]); ctx.bloque(M, -2.2, -0.5, 1.6, 0.7, 0.9);
       ctx.cartel('EL POCHO · TALLER · SE ARMAN MOLOTOV', '#2a4a6a', '#f2c200', 2.2, 0.3, 0, 2.05, 2.5, 0, M); barricada(C.x + 3.2, C.z - 1.2, C.ry + 0.9, 3); cara = [-2.2, 0.15];
-      ctx.gente.push(...poner(persona({ remera: 0x6a6a5a, pantalon: 0x2a3a5a, piel: 0xc89870, pelo: 0x6a6a6a, gorro: 0x1a3a7a, bigote: true }), -2.2, 0.15, Math.PI).map(g => g.applyMatrix4(M)));
-    } else if (C.id === 'facu') { M = marco(C.x, C.z, C.ry); cara = [0, 0.4];
-      ctx.gente.push(...poner(persona({ remera: 0x2a4ab8, pantalon: 0x3a3a3a, piel: 0xe0b090, pelo: 0x5a3a1a }), 0, 0.4, Math.PI).map(g => { g.scale(0.78, 0.78, 0.78); return g.applyMatrix4(M); }));
-    } else if (C.id === 'chela') { M = marco(C.x, C.z, C.ry); cara = [0.6, 0.35];
-      ctx.gente.push(...poner(persona({ remera: 0x8a3a6a, pantalon: 0x3a2a3a, piel: 0xe0b898, pelo: 0xd8d8d8, sentada: true, mate: true }), 0.6, 0.6, Math.PI).map(g => g.applyMatrix4(M)));
+      pie = [0, -2.95]; pieRy = 0; // el Pocho metido en el motor de la F-100 (mira al capó)
+    } else if (C.id === 'facu') { M = marco(C.x, C.z, C.ry); cara = [0, 0.4]; pie = [0, 0.4];
+    } else if (C.id === 'chela') { M = marco(C.x, C.z, C.ry); cara = [0.6, 0.35]; pie = [0.6, 0.62];
     }
     const p = new THREE.Vector3(cara[0], 0, cara[1] - 1.25).applyMatrix4(M), centro = new THREE.Vector3(cara[0], 0, cara[1]).applyMatrix4(M);
-    ctx.halo(centro.x, 1.2 + 2.3, centro.z);
-    out.push({ ...C, p, centro });
+    // v12: sin halo flotante ni persona de cartón: la gente animada (gente.js) se para en `pie` mirando hacia `yaw`
+    const pw = new THREE.Vector3(pie[0], 0, pie[1]).applyMatrix4(M);
+    out.push({ ...C, p, centro, pie: pw, yaw: pieRy !== null ? C.ry + pieRy : Math.atan2(p.x - pw.x, p.z - pw.z) });
   }
   return out;
 }

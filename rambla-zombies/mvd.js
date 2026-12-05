@@ -3,6 +3,7 @@
 // Una malla de calle + una por manzana (culling) + una por interior (se apaga de lejos).
 import * as THREE from 'https://esm.sh/three@0.160.0';
 import { amueblar, crearCalle, COMERCIANTES, MISIONES } from './mvd2.js';
+import { acabar } from './acabados.js';
 import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
 export { COMERCIANTES, MISIONES, PISO_B, OX, OZ };
 
@@ -15,7 +16,7 @@ export const LOCALES = Object.entries(LOCALES_POS).map(([id, L], i) => ({ id, se
 
 // cosas para revisar: [local, x, z, tipo de mueble, botín]
 const C = [
-  ['almacen', -3.8, 2.6, 'estante', 'comida'], ['almacen', 0, 2.6, 'estante', 'comida'], ['almacen', 3.6, 0.2, 'heladera', 'comida'], ['almacen', -3.6, -1.6, 'mostrador', 'plata'],
+  ['almacen', -3.8, 2.6, 'estante', 'comida'], ['almacen', 0, 2.6, 'estante', 'comida'], ['almacen', 3.6, 0.2, 'heladera', 'comida'], ['almacen', -3.6, -1.6, 'mostrador', 'plata', 'tito'],
   ['farmacia', -2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 2.6, 2.2, 'estante', 'botiquin'], ['farmacia', 0, -0.3, 'mostrador', 'llave:llave-poli'],
   ['casa', -3.1, 2.6, 'cama', 'nada'], ['casa', 3.2, 2.8, 'ropero', 'balas'], ['casa', 3.3, -1.8, 'heladera', 'comida'], ['casa', -0.8, -0.6, 'mesa', 'nota'],
   ['kiosco', 0, 1.2, 'mostrador', 'petardos'], ['kiosco', -1.6, 1.4, 'heladera', 'comida'],
@@ -133,8 +134,11 @@ export function crearMVD(scene) {
       sh.push(caja(w + 0.6, 0.12, 1.2, 0, ph + 0.35, -hp - 0.6, L.toldo));
       if (lado > 1.6) for (const s of [-1, 1]) sh.push(caja(lado - 0.9, 1.2, 0.06, s * (hw - lado / 2), 0.9, -hp - 0.14, 0x16222e));
       sh.push(caja(puerta + 0.2, 0.08, 0.3, 0, ph, -hp - 0.05, 0x2a2420));
-      for (let a = 0; a < Math.ceil(w); a++) for (let b = 0; b < Math.ceil(p); b++) if ((a + b) % 2) it.push(caja(Math.min(1, w - a), 0.01, Math.min(1, p - b), -hw + a + 0.5, 0.02, -hp + b + 0.5, 0x8a8478));
-      it.push(caja(w - 0.5, 0.18, 0.04, 0, 0, hp - 0.15, 0x2a2420), caja(0.04, 0.18, p - 0.5, -hw + 0.15, 0, 0, 0x2a2420), caja(0.04, 0.18, p - 0.5, hw - 0.15, 0, 0, 0x2a2420));
+      // v12: piso, paredes por dentro, cielorraso y desgaste propios de cada local (acabados.js); si no tiene, el damero de antes
+      if (!acabar(L, it, { alto: ALTO, grosor: GR, puerta })) {
+        for (let a = 0; a < Math.ceil(w); a++) for (let b = 0; b < Math.ceil(p); b++) if ((a + b) % 2) it.push(caja(Math.min(1, w - a), 0.01, Math.min(1, p - b), -hw + a + 0.5, 0.02, -hp + b + 0.5, 0x8a8478));
+        it.push(caja(w - 0.5, 0.18, 0.04, 0, 0, hp - 0.15, 0x2a2420), caja(0.04, 0.18, p - 0.5, -hw + 0.15, 0, 0, 0x2a2420), caja(0.04, 0.18, p - 0.5, hw - 0.15, 0, 0, 0x2a2420));
+      }
       muro(M, -hw, hp, hw, hp); muro(M, -hw, -hp, -hw, hp); muro(M, hw, -hp, hw, hp);
       muro(M, -hw, -hp, -hw + lado - 0.15, -hp); muro(M, hw - lado + 0.15, -hp, hw, -hp);
       L.ent = aW(M, 0, -hp - 1.0); L.adentro = aW(M, 0, -hp + 1.2); L.centro = aW(M, 0, 0);
@@ -159,16 +163,15 @@ export function crearMVD(scene) {
   });
 
   const geoMueble = [];
-  C.forEach(([lid, x, z, tipo, botin], q) => {
+  C.forEach(([lid, x, z, tipo, botin, dueno], q) => {
     const L = LOCALES.find(l => l.id === lid), [w, h, d, hex] = MUEBLE[tipo];
     if (!L) return;
     geoMueble.push(caja(w, h, d, x, 0, z, hex).applyMatrix4(L.M)); bloque(L.M, x, z, w, d, h);
-    const frente = aW(L.M, x, z - d / 2 - 0.55); cosas.push({ id: 'c' + q, tipo: 'cont', mueble: tipo, botin, L, p: frente, y: PISO + Math.min(h, 1.2), abierto: false });
+    const frente = aW(L.M, x, z - d / 2 - 0.55); cosas.push({ id: 'c' + q, tipo: 'cont', mueble: tipo, botin, dueno, L, p: frente, y: PISO + Math.min(h, 1.2), abierto: false });
   });
 
   const comerciantes = crearCalle({ geo: calle, luz: lamparas, gente, bloque, halo: (x, y, z) => halos.push(new THREE.Vector3(x, y, z), 1), fuego: (x, y, z) => fuegos.push(new THREE.Vector3(x, y, z)), cartel: (t, f, ti, w2, h2, x, y, z, ry, M) => cartelExtra(t, f, ti, w2, h2, x, y, z, ry, M), marco: marcoXZ });
   const mC = new THREE.Mesh(unir(calle), matV); mvdG.add(mC);
-  const mGente = new THREE.Mesh(unir(gente), matV); mvdG.add(mGente);
   pintarExtra();
 
   const nH = halos.length / 2 + fuegos.length, gH = new THREE.BufferGeometry(), hP = new Float32Array(nH * 3), hC = new Float32Array(nH * 3);
@@ -251,6 +254,7 @@ export function crearMVD(scene) {
       if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue;
       if (c.visible === false) continue;
       if (c.tipo === 'puerta' && c.puerta.abierto) continue;
+      if (c.tipo === 'npc') continue; // v12: la gente se ve sola, sin luz flotante encima
       pM[k * 3] = c.p.x; pM[k * 3 + 1] = (c.y || PISO + 1.2) + 0.15 + Math.sin(t * 3 + k) * 0.04; pM[k * 3 + 2] = c.p.z;
       const colr = c.tipo === 'npc' ? [0.25, 0.85, 1] : c.tipo === 'mision' ? [1, 1, 1] : c.tipo === 'bote' ? [1, 0.3, 0.15] : c.tipo === 'puerta' ? [0.9, 0.7, 0.2] : c.tipo === 'alarma' ? [1, 0.4, 0.1] : [1, 0.85, 0.3];
       cM.set(colr, k * 3); k++; if (k >= nM) break;
@@ -266,7 +270,7 @@ export function crearMVD(scene) {
 
   const B = barrio.bounds;
   const api = {
-    colisiones: col, cosas, locales: LOCALES, bote, comerciantes, puertas, barrio,
+    colisiones: col, cosas, locales: LOCALES, bote, comerciantes, puertas, barrio, aMundo: (x, z) => new THREE.Vector3(wx(x), 0, wz(z)), aLocal: (id, x, z) => { const L = LOCALES.find(l => l.id === id); return L ? { p: aW(L.M, x, z), L } : null; },
     spawn: barrio.spawn, zombis: barrio.zombis, refuerzos: barrio.refuerzos,
     pisoEn(x, z, cy) { return pisoBarrio(x, z, barrio.pisos, barrio.rampas, PISO, cy); },
     sueloEn(x, z, cy) {
@@ -281,11 +285,11 @@ export function crearMVD(scene) {
     abrirPuerta(id) { const P = puertas.find(q => q.id === id); if (!P || P.abierto) return false; P.abierto = true; if (P.mesh) P.mesh.visible = false; const c = cosas.find(q => q.tipo === 'puerta' && q.puerta === P); if (c) c.abierto = true; refrescar(); return true; },
     setActivo(a) { mvdG.visible = a; marcas.visible = papel.visible = a; },
     adentroDe(x, z) { for (const L of LOCALES) { if (L.abierta) continue; _v.set(x, 0, z).applyMatrix4(L.Mi); if (Math.abs(_v.x) < L.w / 2 && Math.abs(_v.z) < L.p / 2) return L; } return null; },
-    cercana(x, z, r = 1.7, cy) { let mejor = null, md = r * r; for (const c of cosas) { if (c.yPiso !== undefined && cy !== undefined && Math.abs(cy - c.yPiso) > 1.6) continue; if (c.L && c.yPiso === undefined && cy !== undefined && cy > PISO + 2) continue; if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'puerta' && c.puerta.abierto) continue; if (c.L && !c.L.abierta && api.adentroDe(x, z) !== c.L && c.tipo !== 'puerta') continue; const d = (c.p.x - x) ** 2 + (c.p.z - z) ** 2; if (d < md) { md = d; mejor = c; } } return mejor; },
+    cercana(x, z, r = 1.7, cy) { let mejor = null, md = r * r; for (const c of cosas) { if (c.yPiso !== undefined && cy !== undefined && Math.abs(cy - c.yPiso) > 1.6) continue; if (c.L && c.yPiso === undefined && cy !== undefined && cy > PISO + 2) continue; if (c.abierto && c.tipo !== 'bote' && c.tipo !== 'npc') continue; if (c.visible === false) continue; if (c.tipo === 'puerta' && c.puerta.abierto) continue; if (c.L && !c.L.abierta && api.adentroDe(x, z) !== c.L && c.tipo !== 'puerta') continue; const d = ((c.p.x - x) ** 2 + (c.p.z - z) ** 2) * (c.tipo === 'npc' ? 0.45 : 1); if (d < md) { md = d; mejor = c; } } return mejor; }, // v12: la gente tiene prioridad sobre un mueble al lado
     refrescar,
     update(t, dt, jx, jz, noche) {
       if (!mvdG.visible) return;
-      for (const I of interiores) { if (I.todos) continue; const c = I.L.centro; I.m.visible = (c.x - jx) ** 2 + (c.z - jz) ** 2 < 55 * 55; }
+      for (const I of interiores) { if (I.todos) continue; const c = I.L.centro; I.m.visible = (c.x - jx) ** 2 + (c.z - jz) ** 2 < 36 * 36; } // v12: 36 m (los acabados suman detalle que de más lejos no se ve por la puerta)
       for (const q of manzanaM) {
         const M = q.M, cx = (M.x0 + M.x1) / 2, cz = (M.z0 + M.z1) / 2;
         const dx = Math.max(M.x0 - jx, 0, jx - M.x1), dz = Math.max(M.z0 - jz, 0, jz - M.z1);

@@ -16,8 +16,8 @@ export const ARMAS_V8 = [
 ];
 
 // ---------------------------------------------------------------- atlas ----------------------------------------------------------------
-const CEL = 256, N = 4, NF = 5; // 4 columnas × 5 filas de 256 px (1024×1280)
-export const REG = { metal: 0, acero: 1, madera: 2, maderaCl: 3, poli: 4, naranja: 5, piel: 6, manga: 7, cinta: 8, cuero: 9, goma: 10, chorizo: 11, bizcocho: 12, laton: 13, grabado: 14, rojo: 15, verde: 16, celeste: 17, hueso: 18, cromo: 19 };
+const CEL = 256, N = 4, NF = 7; // 4 columnas × 7 filas de 256 px (1024×1792); v12: +parkerizado, granulado, nogal cuadrillado, anodizado, lente, goma, fosfato, cerakote
+export const REG = { metal: 0, acero: 1, madera: 2, maderaCl: 3, poli: 4, naranja: 5, piel: 6, manga: 7, cinta: 8, cuero: 9, goma: 10, chorizo: 11, bizcocho: 12, laton: 13, grabado: 14, rojo: 15, verde: 16, celeste: 17, hueso: 18, cromo: 19, parker: 20, grano: 21, nogal: 22, anod: 23, lente: 24, gomaN: 25, pavon: 26, guante: 27 };
 let sem = 9;
 const rnd = () => { sem |= 0; sem = (sem + 0x6D2B79F5) | 0; let t = Math.imul(sem ^ (sem >>> 15), 1 | sem); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const rgba = (r, g, b, a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
@@ -53,7 +53,16 @@ const PINTA = [
   /* verde */ (c, d) => { base(c, d, '#2f7a40', 140, 0.4, 0.2); puntos(c, 1500, 170, 230, 0.12, 2, 2); for (let i = 0; i < 26; i++) { const x = rnd() * CEL, y = rnd() * CEL; c.fillStyle = '#c8ccd2'; d.fillStyle = rgba(100, 70, 89); c.beginPath(); d.beginPath(); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, r = 2 + rnd() * 6; c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); d.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } c.fill(); d.fill(); } c.save(); c.translate(CEL / 2, CEL / 2); c.rotate(-Math.PI / 2); c.font = 'bold 34px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(240,240,230,0.9)'; c.fillText('TERMO · 1 L', 0, 0); c.restore(); }, // pintura verde saltada y calco (sin marca)
   /* celeste */ (c, d) => { base(c, d, '#5fb2e6', 140, 0.45, 0.05); puntos(c, 1200, 160, 255, 0.1, 2, 2); for (let i = 0; i < 6; i++) { c.fillStyle = 'rgba(255,255,255,0.9)'; c.fillRect(0, i * 46 + 10, CEL, 18); } }, // franjas celeste y blanco
   /* hueso */ (c, d) => { base(c, d, '#e4dcc4', 128, 0.6, 0); puntos(c, 2000, 140, 230, 0.15); },
-  /* cromo */ (c, d) => { const g = c.createLinearGradient(0, 0, 0, CEL); for (let k = 0; k <= 6; k++) g.addColorStop(k / 6, k % 2 ? '#f4f6fa' : '#6a707a'); c.fillStyle = g; c.fillRect(0, 0, CEL, CEL); d.fillStyle = rgba(128, 0.12 * 255, 89); d.fillRect(0, 0, CEL, CEL); cepillado(c, d, 300, 0.05); }
+  /* cromo */ (c, d) => { const g = c.createLinearGradient(0, 0, 0, CEL); for (let k = 0; k <= 6; k++) g.addColorStop(k / 6, k % 2 ? '#f4f6fa' : '#6a707a'); c.fillStyle = g; c.fillRect(0, 0, CEL, CEL); d.fillStyle = rgba(128, 0.12 * 255, 89); d.fillRect(0, 0, CEL, CEL); cepillado(c, d, 300, 0.05); },
+  // ---- v12: materiales de armería ----
+  /* parker */ (c, d) => { base(c, d, '#3b3d3a', 128, 0.78, 0.55); puntos(c, 9000, 30, 110, 0.35); for (let i = 0; i < 9000; i++) { const v = rnd(); d.fillStyle = rgba(118 + v * 22, (0.7 + v * 0.18) * 255, 140); d.fillRect(rnd() * CEL, rnd() * CEL, 1, 1); } rayones(c, d, 26, 'rgba(170,172,168,0.35)', 0.35); c.strokeStyle = 'rgba(150,152,148,0.35)'; c.lineWidth = 2; c.strokeRect(1, 1, CEL - 2, CEL - 2); },
+  /* grano */ (c, d) => { base(c, d, '#26272b', 128, 0.84, 0.02); for (let i = 0; i < 26000; i++) { const x = rnd() * CEL, y = rnd() * CEL, up = rnd() < 0.5; c.fillStyle = up ? 'rgba(62,64,70,0.45)' : 'rgba(10,10,12,0.4)'; c.fillRect(x, y, 1, 1); d.fillStyle = up ? 'rgba(160,220,5,1)' : 'rgba(100,210,5,1)'; d.fillRect(x, y, 1, 1); } c.strokeStyle = 'rgba(90,92,98,0.4)'; c.lineWidth = 2; c.strokeRect(1, 1, CEL - 2, CEL - 2); },
+  /* nogal */ (c, d) => { base(c, d, '#4a2614', 128, 0.5, 0); veta(c, d, '#26110a', '#7a4424'); c.globalAlpha = 1; for (let k = -CEL; k < CEL * 2; k += 5) for (const s of [1, -1]) { c.strokeStyle = 'rgba(15,6,2,0.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(k, 0); c.lineTo(k + s * CEL, CEL); c.stroke(); d.strokeStyle = rgba(90, 200, 0); d.lineWidth = 1; d.beginPath(); d.moveTo(k, 0); d.lineTo(k + s * CEL, CEL); d.stroke(); } c.strokeStyle = 'rgba(220,170,110,0.25)'; c.lineWidth = 3; c.strokeRect(6, 6, CEL - 12, CEL - 12); },
+  /* anod */ (c, d) => { base(c, d, '#1c1d20', 128, 0.38, 0.75); cepillado(c, d, 500, 0.04); puntos(c, 1500, 40, 90, 0.2); rayones(c, d, 30, 'rgba(160,165,175,0.45)', 0.25); c.strokeStyle = 'rgba(120,124,132,0.5)'; c.lineWidth = 2; c.strokeRect(1, 1, CEL - 2, CEL - 2); },
+  /* lente */ (c, d) => { const g = c.createRadialGradient(100, 90, 4, 128, 128, 150); g.addColorStop(0, '#9ad8ff'); g.addColorStop(0.18, '#2c5a8a'); g.addColorStop(0.6, '#0a1830'); g.addColorStop(1, '#3a1a50'); c.fillStyle = g; c.fillRect(0, 0, CEL, CEL); d.fillStyle = rgba(128, 0.04 * 255, 230); d.fillRect(0, 0, CEL, CEL); c.fillStyle = 'rgba(255,255,255,0.55)'; c.beginPath(); c.ellipse(86, 76, 26, 12, -0.6, 0, 6.3); c.fill(); },
+  /* gomaN */ (c, d) => { base(c, d, '#18181a', 128, 0.95, 0); for (let y = 0; y < CEL; y += 10) { c.fillStyle = 'rgba(60,60,64,0.6)'; c.fillRect(0, y, CEL, 4); d.fillStyle = rgba(170, 240, 0); d.fillRect(0, y, CEL, 4); } puntos(c, 2000, 30, 80, 0.3); },
+  /* pavon */ (c, d) => { base(c, d, '#1a1d24', 128, 0.34, 0.8); cepillado(c, d, 900, 0.035); for (let i = 0; i < 18; i++) { const x = rnd() * CEL, y = rnd() * CEL, r = 10 + rnd() * 40, g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(150,152,160,0.35)'); g.addColorStop(1, 'rgba(150,152,160,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); } rayones(c, d, 70, 'rgba(210,214,224,0.5)', 0.2); c.strokeStyle = 'rgba(190,195,205,0.6)'; c.lineWidth = 2.5; c.strokeRect(1, 1, CEL - 2, CEL - 2); },
+  /* guante */ (c, d) => { base(c, d, '#2b2d2a', 128, 0.9, 0); for (let y = 0; y < CEL; y += 3) for (let x = 0; x < CEL; x += 4) { const v = rnd(); c.fillStyle = v < 0.5 ? 'rgba(70,72,66,0.35)' : 'rgba(10,10,10,0.3)'; c.fillRect(x + (y % 6 ? 2 : 0), y, 3, 2); d.fillStyle = rgba(118 + v * 30, 235, 0); d.fillRect(x + (y % 6 ? 2 : 0), y, 3, 2); } c.strokeStyle = 'rgba(120,122,110,0.35)'; c.lineWidth = 2; c.strokeRect(1, 1, CEL - 2, CEL - 2); }
 ];
 let MAT = null, TEX = null;
 export function texturasArmas() {
@@ -63,13 +72,23 @@ export function texturasArmas() {
   PINTA.forEach((p, i) => { sem = 77 + i * 131; const x = (i % N) * CEL, y = Math.floor(i / N) * CEL; for (const k of [c, d]) { k.save(); k.translate(x, y); k.beginPath(); k.rect(0, 0, CEL, CEL); k.clip(); } p(c, d); c.restore(); d.restore(); });
   const tc = new THREE.CanvasTexture(col); tc.colorSpace = THREE.SRGBColorSpace; tc.anisotropy = 8;
   const td = new THREE.CanvasTexture(dat); td.anisotropy = 8;
-  TEX = { color: tc, datos: td, lienzo: col };
+  TEX = { color: tc, datos: td, lienzo: col, normal: normalDesde(dat) };
   return TEX;
+}
+// v12: normal map de verdad (Sobel sobre el relieve) en vez de bumpMap: el relieve se ve igual de lejos y de cerca y no titila
+function normalDesde(dat) {
+  const W = dat.width, H = dat.height, src = dat.getContext('2d').getImageData(0, 0, W, H).data, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), out = ctx.createImageData(W, H), o = out.data, h = (x, y) => src[(((y < 0 ? 0 : y >= H ? H - 1 : y) * W) + (x < 0 ? 0 : x >= W ? W - 1 : x)) * 4] / 255, F = 2.2;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = (h(x + 1, y - 1) + 2 * h(x + 1, y) + h(x + 1, y + 1) - h(x - 1, y - 1) - 2 * h(x - 1, y) - h(x - 1, y + 1)) * F, dy = (h(x - 1, y + 1) + 2 * h(x, y + 1) + h(x + 1, y + 1) - h(x - 1, y - 1) - 2 * h(x, y - 1) - h(x + 1, y - 1)) * F;
+    const l = Math.hypot(dx, dy, 1), i = (y * W + x) * 4; o[i] = (-dx / l * 0.5 + 0.5) * 255; o[i + 1] = (dy / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0); const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; return t;
 }
 export function materialArmas() {
   if (MAT) return MAT;
   const t = texturasArmas();
-  MAT = new THREE.MeshStandardMaterial({ map: t.color, roughnessMap: t.datos, metalnessMap: t.datos, bumpMap: t.datos, bumpScale: 1.2, roughness: 1, metalness: 1 });
+  MAT = new THREE.MeshStandardMaterial({ map: t.color, roughnessMap: t.datos, metalnessMap: t.datos, normalMap: t.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1, metalness: 1, envMapIntensity: 0.5 });
   return MAT;
 }
 
@@ -89,8 +108,8 @@ export const SKINS = [
   { id: 'plata', nombre: 'Plata del Cerro', desc: 'Plata vieja con un sol grabado, encontrada en una celda de la comisaría.', color: '#c8ccd4', req: 'Solo en MVD: un secreto' },
   { id: 'chapa', nombre: 'Chapa y pintura', desc: 'Retocada por el Pocho con lo que había en la F-100: celeste, masilla y óxido.', color: '#7ab0c8', req: 'Solo en MVD: la batería del 121' }
 ];
-const CUERPO_ARMA = [0, 1, 2, 3, 4, 5, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19]; // celdas que se repintan (no: piel 6, manga 7, chorizo 11, bizcocho 12)
-const METALES = new Set([0, 1, 13, 14, 19]);
+const CUERPO_ARMA = [0, 1, 2, 3, 4, 5, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26]; // v12: la goma (25), la lente (24) y los guantes (27) no se pintan // celdas que se repintan (no: piel 6, manga 7, chorizo 11, bizcocho 12)
+const METALES = new Set([0, 1, 13, 14, 19, 20, 23, 26]);
 function tenir(c, col, modo = 'color', a = 1) { c.globalCompositeOperation = modo; c.globalAlpha = a; c.fillStyle = col; c.fillRect(0, 0, CEL, CEL); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
 const PINTA_SKIN = {
   chapa(c, r) { tenir(c, '#7ab0c8', 'color', 0.95); for (let i = 0; i < 26; i++) { c.fillStyle = ['rgba(200,190,170,0.85)', 'rgba(140,70,25,0.7)', 'rgba(90,140,170,0.8)'][i % 3]; c.beginPath(); c.ellipse(rnd() * CEL, rnd() * CEL, 8 + rnd() * 26, 5 + rnd() * 16, rnd() * 3, 0, 6.3); c.fill(); } if (!METALES.has(r)) { c.fillStyle = 'rgba(240,240,240,0.9)'; c.fillRect(0, 118, CEL, 8); } puntos(c, 1200, 30, 120, 0.25); },
@@ -430,3 +449,6 @@ export function modeloArma(id) { return construir(id, true); }
 export function modeloPickup(id) { return construir(id, false); }
 // todos los modelos v8 (para la preview)
 export function modelosV8(conMano = true) { const r = {}; for (const a of ARMAS_V8) { const m = construir(a.id, conMano); if (m) r[a.id] = m; } return r; }
+
+// v12: herramientas compartidas con armas-v12.js (mismo atlas y material: skins y draw calls iguales)
+export const HERR = { enCelda,REG, caja, cil, esfera, aro, perfil, seccion, mano, hornear, pieza, malla, uvLargo, uvCaja2, semilla: v => { sem = v; }, rnd: () => rnd() };

@@ -509,3 +509,106 @@ button.mvd{border-color:#5ab0ff}
 #mvd-obj small{display:block;font-weight:600;font-size:11px;color:#ffc040;letter-spacing:1px;text-transform:uppercase}
 #mvd-obj.hecho{border-left-color:#5aff8a}
 #mvd-cinta i.obj{background:#5aff8a;box-shadow:0 0 8px #5aff8a;width:11px;height:11px}
+
+/* ---------- v12: rueda de armas ---------- */
+#rueda{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .14s ease-out}
+#rueda.on{opacity:1}
+#rueda .rd-fondo{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,rgba(4,6,12,.55) 0%,rgba(4,6,12,.35) 45%,rgba(4,6,12,.62) 100%)}
+#rueda .rd-caja{position:relative;width:min(88vmin,620px);aspect-ratio:1;transform:scale(.9);transition:transform .16s cubic-bezier(.2,.9,.3,1.2)}
+#rueda.on .rd-caja{transform:scale(1)}
+#rueda svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 6px 18px rgba(0,0,0,.55))}
+#rueda .rd-borde{fill:none;stroke:rgba(255,255,255,.08);stroke-width:2}
+#rueda .rd-sec{transform-box:view-box;transform-origin:0 0;transition:transform .12s ease-out}
+#rueda .rd-sp{fill:url(#rdG);stroke:rgba(255,255,255,.12);stroke-width:1.5;transition:fill .12s}
+#rueda .rd-sec.sel{transform:scale(1.045)}
+#rueda .rd-sec.sel .rd-sp{fill:url(#rdS);stroke:#ffd27a;stroke-width:2.5}
+#rueda .rd-sec.vacia .rd-ic{opacity:.35}
+#rueda .rd-ic{opacity:.88;transition:opacity .12s}
+#rueda .rd-sec.sel .rd-ic{opacity:1}
+#rueda .rd-tc{fill:rgba(255,235,210,.55);font:800 11px system-ui,sans-serif;letter-spacing:.08em;text-anchor:middle}
+#rueda .rd-sec.sel .rd-tc{fill:#fff4e0}
+#rueda .rd-tm{fill:#fff;font:800 15px system-ui,sans-serif;text-anchor:middle;paint-order:stroke;stroke:rgba(0,0,0,.6);stroke-width:3px}
+#rueda .rd-pts circle{fill:rgba(255,255,255,.35)}
+#rueda .rd-pts circle.on{fill:#fff}
+#rueda .rd-sec.eq .rd-sp{stroke:rgba(255,210,120,.55)}
+#rueda .rd-ind{fill:#ffcf6a;transform-box:view-box;transform-origin:0 0;transition:transform .13s cubic-bezier(.3,.8,.3,1),opacity .1s;filter:drop-shadow(0 0 6px #ff9a2a)}
+#rueda .rd-centro-c{fill:rgba(8,10,16,.88);stroke:rgba(255,255,255,.14);stroke-width:2}
+#rueda .rd-centro{position:absolute;left:50%;top:50%;width:33%;transform:translate(-50%,-50%);text-align:center;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px}
+#rueda .rd-cat{font-size:clamp(9px,1.6vmin,12px);letter-spacing:.12em;text-transform:uppercase;opacity:.65;font-weight:700}
+#rueda .rd-nom{font-size:clamp(12px,2.6vmin,19px);line-height:1.05;font-weight:900}
+#rueda .rd-mun{font-size:clamp(10px,2vmin,14px);font-weight:800;color:#ffd27a}
+#rueda .rd-pag{font-size:clamp(9px,1.6vmin,12px);opacity:.7;font-weight:700}
+#rueda .rd-stats,#arsenal .barras{display:flex;flex-direction:column;gap:2px;width:100%;margin-top:3px}
+#rueda .rd-stats i,#arsenal .barras i{display:flex;align-items:center;gap:5px;font-style:normal}
+#rueda .rd-stats em,#arsenal .barras em{font-style:normal;font-size:clamp(8px,1.35vmin,10px);opacity:.7;width:4.6em;text-align:right;font-weight:700}
+#rueda .rd-stats span,#arsenal .barras span{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.15);overflow:hidden}
+#rueda .rd-stats u,#arsenal .barras u{display:block;height:100%;background:linear-gradient(90deg,#ffb43c,#fff1c4);transition:width .18s}
+#rueda .rd-ayuda{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:rgba(255,255,255,.7);font-size:12px;font-weight:700;text-shadow:0 1px 3px #000}
+@media (max-height:500px){#rueda .rd-stats{display:none}}
+body.con-rueda #mira{opacity:0}
+/* el HUD de armas ya no muestra la tira entera: la rueda la reemplaza */
+#barra-armas{display:none}
+
+/* ---------- v12: arsenal ---------- */
+#arsenal{align-items:stretch;justify-content:flex-start;background:linear-gradient(90deg,rgba(6,8,16,.95) 0%,rgba(6,8,16,.88) 44%,rgba(6,8,16,.15) 70%,rgba(6,8,16,.55) 100%);padding:calc(2vh + env(safe-area-inset-top)) calc(2vw + env(safe-area-inset-right)) calc(2vh + env(safe-area-inset-bottom)) calc(2vw + env(safe-area-inset-left))}
+#arsenal #ars-giro{position:absolute;left:46%;right:0;top:0;bottom:34%;cursor:grab;touch-action:none}
+#arsenal .ars-caja{position:relative;width:min(560px,46vw);overflow:auto;text-align:left;max-height:100%}
+#arsenal .ars-cab{display:flex;align-items:baseline;gap:12px}
+#arsenal h4{margin:10px 0 4px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.6}
+#arsenal .ars-fila{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px}
+#arsenal .ars-arma{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 6px 5px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#fff;transition:transform .14s,border-color .14s,background .14s,box-shadow .14s;min-height:0}
+#arsenal .ars-arma img{width:100%;max-width:120px;aspect-ratio:2;object-fit:contain;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
+#arsenal .ars-arma .sin{display:block;width:100%;aspect-ratio:2}
+#arsenal .ars-arma b{font-size:12px;line-height:1.1}
+#arsenal .ars-arma small{font-size:11px;color:#ffd27a;font-weight:700}
+#arsenal .ars-arma.sel{border-color:#ffd040;background:rgba(255,170,40,.16);box-shadow:0 0 14px #ffb02055;transform:translateY(-2px) scale(1.03)}
+#arsenal .ars-arma.eq::after{content:'EN MANO';font-size:9px;font-weight:900;letter-spacing:.08em;color:#1a1000;background:#ffcf6a;border-radius:4px;padding:1px 4px;margin-top:2px}
+#arsenal .ars-arma.bloq{opacity:.45}
+#arsenal .ars-arma.bloq img{filter:brightness(.15) drop-shadow(0 0 1px rgba(255,255,255,.5))}
+#arsenal .ars-arma.lz{cursor:default}
+#arsenal .ars-ficha{position:absolute;right:calc(2vw + env(safe-area-inset-right));bottom:calc(2vh + env(safe-area-inset-bottom));width:min(400px,46vw);text-align:left;background:rgba(8,10,18,.82);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 14px}
+#arsenal .ars-ficha small{letter-spacing:.12em;text-transform:uppercase;opacity:.6;font-size:11px;font-weight:700}
+#arsenal .ars-ficha h3{margin:2px 0 4px;font-size:22px}
+#arsenal .ars-ficha p{margin:0 0 6px;font-size:13px;opacity:.8}
+#arsenal #ars-mun{font-size:13px;margin-bottom:6px}
+#arsenal #ars-mun b{color:#ffd27a}
+#arsenal .barras em{font-size:11px}
+#arsenal .barras span{height:6px}
+#arsenal .menu.fila{flex-direction:row;flex-wrap:wrap;gap:6px;margin-top:10px}
+#arsenal .menu.fila button{flex:1;min-width:0;padding:9px 6px;font-size:14px}
+@media (max-aspect-ratio:1/1){ /* celular parado: arma arriba, ficha en el medio, lista abajo con scroll */
+  #arsenal{flex-direction:column;justify-content:flex-start;background:linear-gradient(180deg,rgba(6,8,16,.55) 0%,rgba(6,8,16,.25) 22%,rgba(6,8,16,.95) 34%)}
+  #arsenal #ars-giro{left:0;bottom:auto;height:30vh}
+  #arsenal .ars-ficha{position:relative;right:auto;bottom:auto;width:auto;order:1;margin-top:28vh;padding:9px 12px}
+  #arsenal .ars-ficha p{display:none}
+  #arsenal .ars-ficha h3{font-size:19px}
+  #arsenal .barras{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+  #arsenal .menu.fila{margin-top:7px}
+  #arsenal .ars-caja{order:2;width:100%;flex:1;min-height:0;margin-top:8px}
+  #arsenal .ars-cab h2{font-size:26px;margin:0}
+  #arsenal .ars-fila{grid-template-columns:repeat(3,1fr)}
+}
+#arma-icono{display:block;margin-left:auto;width:96px;height:48px;object-fit:contain;opacity:.92;filter:drop-shadow(0 1px 2px rgba(0,0,0,.8))}
+#arma-icono:not([src]){display:none}
+body.es-movil #arma-icono{width:72px;height:36px}
+#arsenal{z-index:45}
+body.con-arsenal #hud,body.con-arsenal #girar,body.con-arsenal #tactil,body.con-arsenal #b-pausa,body.con-arsenal #mensaje{visibility:hidden}
+
+/* v12 · diálogos con la gente del barrio: caja abajo, la escena se sigue viendo (y el que habla, moviéndose) */
+#dialogo{justify-content:flex-end;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.55) 100%);z-index:44}
+#dialogo .dlg-caja{position:relative;width:min(860px,94vw);margin:0 auto calc(3vh + env(safe-area-inset-bottom));padding:16px 20px 14px;text-align:left;
+  background:linear-gradient(180deg,rgba(24,18,12,.9),rgba(10,8,6,.94));border:1px solid rgba(255,200,140,.35);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#dialogo .dlg-cab{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+#dlg-nom{font-family:Bangers,Impact,sans-serif;letter-spacing:1px;font-size:26px;color:#ffd38a}
+#dlg-tit{font-size:14px;opacity:.7;text-transform:uppercase;letter-spacing:1px}
+#dlg-plata{margin-left:auto;font-size:13px;opacity:.75}
+#dlg-linea{font-size:18px;line-height:1.45;margin:4px 0 12px;font-style:italic;color:#f4ead8;min-height:2.9em}
+#dlg-ops{display:flex;flex-direction:column;gap:7px}
+#dialogo button.dlg-op{text-align:left;font-size:16px;padding:9px 14px;border-radius:10px;border-width:1px;background:rgba(40,32,22,.75)}
+#dialogo button.dlg-op kbd{display:inline-block;min-width:20px;text-align:center;font-size:12px;padding:1px 5px;margin-right:6px;border-radius:5px;background:rgba(255,211,138,.18);border:1px solid rgba(255,211,138,.4)}
+#dialogo button.dlg-op small{opacity:.7;font-weight:400}
+#dialogo button.dlg-op:disabled{opacity:.38;cursor:default;transform:none}
+#dialogo .dlg-x{position:absolute;top:8px;right:10px;padding:2px 9px;font-size:16px;border-radius:8px;border-width:1px;background:transparent}
+body.con-dialogo #hud,body.con-dialogo #mensaje,body.con-dialogo #tactil,body.con-dialogo #hist-usar,body.con-dialogo #mira{visibility:hidden}
+body.tactil #dialogo button.dlg-op kbd{display:none}
+@media (max-height:500px){#dlg-linea{font-size:15px;min-height:0;margin-bottom:8px}#dialogo button.dlg-op{padding:6px 12px;font-size:14px}#dlg-nom{font-size:21px}}

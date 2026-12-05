@@ -162,6 +162,7 @@ export const sonido = {
   engancha() { tono({ f: 900, f2: 300, dur: 0.15, vol: 0.3, tipo: 'square' }); ruido({ dur: 0.1, f: 3000, tipo: 'highpass', vol: 0.4 }); },
   bengala() { ruido({ dur: 0.9, f: 3000, f2: 1200, tipo: 'bandpass', q: 0.8, vol: 0.35 }); tono({ f: 300, f2: 120, dur: 0.15, vol: 0.3 }); },
   fuego() { ruido({ dur: 0.4, f: 900, f2: 400, tipo: 'bandpass', q: 0.7, vol: 0.25 }); },
+  helicoptero() { for (let i = 0; i < 30; i++) setTimeout(() => ruido({ dur: 0.07, f: 160 + Math.random() * 30, tipo: 'lowpass', vol: 0.03 + 0.22 * Math.sin(Math.PI * i / 30) }), i * 105); }, // v12: pasa un helicóptero (rotor que viene y se va)
   pito() { tono({ f: 1900, f2: 2100, dur: 0.35, vol: 0.25, tipo: 'square' }); tono({ f: 2100, dur: 0.25, vol: 0.22, tipo: 'square', delay: 0.4 }); },
   murga() { [523, 659, 784, 659, 523].forEach((f, i) => tono({ f, dur: 0.22, vol: 0.18, tipo: 'sawtooth', delay: i * 0.16 })); },
   ladrido() { [0, 0.16].forEach(d => { tono({ f: 520, f2: 300, dur: 0.09, vol: 0.32, tipo: 'sawtooth', delay: d }); ruido({ dur: 0.07, f: 1200, tipo: 'bandpass', q: 1.5, vol: 0.3, delay: d }); }); },
@@ -265,3 +266,83 @@ export const audioOffline = {
   musica(t, tension, jefe, menu) { desfase = t; if (mus) { mus.tension = tension; mus.jefe = jefe; mus.menu = menu; agendar(); } },
   volMusica(v) { if (musBus) musBus.gain.setValueAtTime(v, desfase); }
 };
+
+// ---------- v12: armas con capas (chasquido + cuerpo + golpe grave + cola con reverb), mecanismos por arma y rueda ----------
+let revIn = null, uiBus = null, filtroSfx = null;
+function buses() { // se arman la primera vez que hacen falta (después de iniciarAudio)
+  if (!ctx || revIn) return !!ctx;
+  const n = ctx.sampleRate * 1.6 | 0, ir = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < n; i++) { const t = i / n; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.2) * (i < 200 ? i / 200 : 1); } }
+  const conv = ctx.createConvolver(); conv.buffer = ir;
+  revIn = ctx.createGain(); revIn.gain.value = 0.32; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+  revIn.connect(lp).connect(conv).connect(sfx);
+  // los efectos pasan por un filtro que se cierra cuando la rueda está abierta (todo suena "lejos" menos la rueda)
+  filtroSfx = ctx.createBiquadFilter(); filtroSfx.type = 'lowpass'; filtroSfx.frequency.value = 20000; sfx.disconnect(); sfx.connect(filtroSfx).connect(master);
+  uiBus = ctx.createGain(); uiBus.gain.value = 0.9; uiBus.connect(master);
+  return true;
+}
+function tiro({ k = 1, crack = 0.6, cf = 5200, cuerpo = 0.9, bf = 2600, bf2 = 260, bdur = 0.22, grave = 0.6, gf = 130, gf2 = 40, gdur = 0.18, cola = 0.5, cdur = 0.7, cf2 = 180 }) {
+  if (!buses()) return;
+  ruido({ dur: 0.025, f: vr(cf, 0.08) * k, tipo: 'highpass', vol: crack, a: 0.001 });
+  ruido({ dur: vr(bdur, 0.08), f: vr(bf, 0.08) * k, f2: bf2, vol: cuerpo, rate: vr(1, 0.1) });
+  tono({ f: vr(gf, 0.05) * k, f2: gf2, dur: gdur, vol: grave, a: 0.002 });
+  if (cola > 0) ruido({ dur: cdur, f: 1100 * k, f2: cf2, vol: cola * 0.5, a: 0.01, rate: 0.6, dest: revIn });
+}
+function clic(f, vol = 0.5, delay = 0, dur = 0.03, q = 6) { ruido({ dur, f: vr(f, 0.06), tipo: 'bandpass', q, vol, delay, a: 0.001 }); }
+function anillo(f, vol = 0.08, delay = 0, dur = 0.09) { tono({ f: vr(f, 0.03), dur, vol, tipo: 'triangle', delay }); }
+function roce(f1, f2, dur, vol = 0.25, delay = 0) { ruido({ dur, f: f1, f2, tipo: 'bandpass', q: 2.5, vol, delay, a: dur * 0.3 }); }
+function tela(vol = 0.12, delay = 0) { ruido({ dur: 0.22, f: 700, f2: 1500, tipo: 'bandpass', q: 0.9, vol, delay, a: 0.06 }); }
+function vainas(n = 1, grande = false) { // vainas que caen y rebotan
+  for (let i = 0; i < n; i++) { const d = 0.25 + Math.random() * 0.25 + i * 0.05; [0, 0.09, 0.15].forEach((r, j) => anillo((grande ? 2600 : 4200) * vr(1, 0.08) * (1 - j * 0.05), 0.05 / (j + 1), d + r, 0.06)); }
+}
+const TONO_ARMA = { pistola: 1.15, revolver: 1, metralleta: 1.05, fal: 0.85, escopeta: 0.8, recortada: 0.85, rifle: 0.9, bengalera: 0.7, gomera: 1, lanzagarrafas: 0.6 };
+Object.assign(sonido, {
+  pistola() { tiro({ k: 1.05, crack: 0.55, cuerpo: 0.85, bdur: 0.16, grave: 0.45, gf: 170, cola: 0.45, cdur: 0.55 }); clic(2600, 0.25, 0.03); },
+  revolver() { tiro({ k: 0.95, crack: 0.8, cuerpo: 1.05, bdur: 0.3, grave: 0.7, gf: 120, gf2: 38, gdur: 0.24, cola: 0.7, cdur: 0.9 }); },
+  metralleta() { tiro({ k: 1.1, crack: 0.4, cuerpo: 0.65, bdur: 0.09, grave: 0.3, gf: 200, gf2: 70, gdur: 0.07, cola: 0.25, cdur: 0.35 }); clic(3200, 0.18, 0.02); },
+  fal() { tiro({ k: 0.9, crack: 0.85, cf: 4600, cuerpo: 1.05, bf: 3000, bdur: 0.32, grave: 0.75, gf: 120, gf2: 36, gdur: 0.26, cola: 0.85, cdur: 1.1 }); clic(1900, 0.22, 0.04); },
+  escopeta() { tiro({ k: 0.75, crack: 0.6, cf: 3800, cuerpo: 1.25, bf: 1500, bf2: 110, bdur: 0.42, grave: 0.9, gf: 90, gf2: 28, gdur: 0.34, cola: 0.9, cdur: 1.2 }); },
+  recortada() { tiro({ k: 0.72, crack: 0.75, cf: 3600, cuerpo: 1.35, bf: 1300, bf2: 100, bdur: 0.5, grave: 1.0, gf: 80, gf2: 26, gdur: 0.4, cola: 1.0, cdur: 1.3 }); },
+  rifle() { tiro({ k: 0.9, crack: 1.0, cf: 5600, cuerpo: 1.1, bf: 3400, bf2: 160, bdur: 0.4, grave: 0.8, gf: 130, gf2: 32, gdur: 0.36, cola: 1.0, cdur: 1.5, cf2: 120 }); },
+  bengala() { tiro({ k: 0.6, crack: 0.25, cf: 3000, cuerpo: 0.7, bf: 1200, bf2: 300, bdur: 0.18, grave: 0.5, gf: 110, cola: 0.3 }); ruido({ dur: 1.0, f: 3200, f2: 1400, tipo: 'bandpass', q: 0.8, vol: 0.3, a: 0.05 }); },
+  tubo() { tiro({ k: 0.5, crack: 0.2, cf: 2000, cuerpo: 0.9, bf: 600, bf2: 120, bdur: 0.36, grave: 0.8, gf: 80, gf2: 34, gdur: 0.32, cola: 0.4, cdur: 0.6 }); ruido({ dur: 0.5, f: 1800, f2: 600, tipo: 'bandpass', q: 0.7, vol: 0.25, a: 0.04 }); },
+  gomera() { ruido({ dur: 0.07, f: 1600, f2: 3400, tipo: 'bandpass', q: 3, vol: 0.32 }); tono({ f: 520, f2: 980, dur: 0.06, vol: 0.14, tipo: 'triangle' }); ruido({ dur: 0.25, f: 1200, f2: 4000, tipo: 'bandpass', q: 4, vol: 0.1, delay: 0.03 }); },
+  vacio() { clic(2400, 0.35); clic(3600, 0.15, 0.012); },
+  // mecanismos: los eventos salen de vista12.js (cargador fuera, corredera, tambor...) y suenan al compás de la animación
+  mec(id, ev) {
+    if (!buses()) return; const k = TONO_ARMA[id] || 1, f = x => x * k;
+    switch (ev) {
+      case 'sacar': tela(0.1); clic(f(1800), 0.25, 0.12); clic(f(2900), 0.15, 0.16); break;
+      case 'inicio': case 'tela': case 'inspeccion': tela(0.12); break;
+      case 'cargadorFuera': clic(f(2400), 0.45); roce(f(1400), f(2400), 0.09, 0.2, 0.02); break;
+      case 'cargadorDentro': roce(f(1800), f(1100), 0.06, 0.2); clic(f(1500), 0.6, 0.05); clic(f(3200), 0.35, 0.06); anillo(f(2800), 0.05, 0.06); break;
+      case 'corredera': roce(f(2200), f(3600), 0.07, 0.25); clic(f(2600), 0.55, 0.1); anillo(f(3400), 0.07, 0.1); break;
+      case 'manija': roce(f(1500), f(2400), 0.09, 0.3); clic(f(1900), 0.65, 0.13); anillo(f(2600), 0.07, 0.13); break;
+      case 'tamborAbre': clic(f(3000), 0.4); clic(f(2000), 0.3, 0.05); break;
+      case 'expulsar': roce(f(2600), f(1600), 0.08, 0.2); vainas(id === 'revolver' ? 6 : 2, id === 'recortada'); break;
+      case 'balas': for (let i = 0; i < 6; i++) clic(f(3400), 0.18, i * 0.05, 0.02); break;
+      case 'tamborCierra': clic(f(1700), 0.6); for (let i = 0; i < 7; i++) clic(f(4200), 0.08, 0.06 + i * 0.03, 0.012, 9); break;
+      case 'cartucho': ruido({ dur: 0.05, f: f(900), tipo: 'bandpass', q: 2, vol: 0.4 }); clic(f(2100), 0.35, 0.03); break;
+      case 'quiebre': clic(f(1100), 0.65); anillo(f(1900), 0.06); roce(f(900), f(500), 0.12, 0.2, 0.02); break;
+      case 'cierre': clic(f(1300), 0.8); anillo(f(2200), 0.08); break;
+      case 'martillo': clic(f(3600), 0.4); clic(f(2700), 0.3, 0.035); break;
+      case 'cerrojoAtras': clic(f(2500), 0.45); roce(f(1600), f(900), 0.1, 0.35, 0.04); break;
+      case 'cerrojoAdelante': roce(f(900), f(1600), 0.09, 0.35); clic(f(2300), 0.6, 0.09); anillo(f(3000), 0.05, 0.09); break;
+      case 'bombaAtras': ruido({ dur: 0.07, f: f(1100), tipo: 'bandpass', q: 2.2, vol: 0.75, a: 0.004 }); clic(f(2200), 0.4, 0.04); break;
+      case 'bombaAdelante': ruido({ dur: 0.06, f: f(1500), tipo: 'bandpass', q: 2.2, vol: 0.75, a: 0.004 }); clic(f(2600), 0.5, 0.03); break;
+      case 'bala': clic(f(2900), 0.3); anillo(f(3800), 0.04); break;
+      case 'garrafa': ruido({ dur: 0.18, f: 320, tipo: 'lowpass', vol: 0.7 }); tono({ f: 140, f2: 90, dur: 0.18, vol: 0.4, tipo: 'triangle' }); ruido({ dur: 0.3, f: 6000, tipo: 'highpass', vol: 0.06, delay: 0.15 }); break;
+      case 'estirar': tono({ f: 170, f2: 430, dur: 0.32, vol: 0.06, tipo: 'sawtooth', a: 0.08 }); roce(600, 1400, 0.3, 0.1); break;
+      default: clic(f(2500), 0.3);
+    }
+  },
+  // rueda de armas: sonidos sutiles por el bus de interfaz (no pasan por el filtro)
+  rueda(ev) {
+    if (!buses()) return; const d = uiBus;
+    if (ev === 'abrir') { ruido({ dur: 0.2, f: 380, f2: 1400, tipo: 'bandpass', q: 1.4, vol: 0.22, a: 0.05, dest: d }); tono({ f: 196, f2: 262, dur: 0.18, vol: 0.06, dest: d }); }
+    else if (ev === 'nav') { tono({ f: 1760, dur: 0.025, vol: 0.05, tipo: 'triangle', dest: d }); ruido({ dur: 0.02, f: 3800, tipo: 'bandpass', q: 5, vol: 0.12, dest: d }); }
+    else if (ev === 'ok') { tono({ f: 660, dur: 0.06, vol: 0.07, tipo: 'triangle', dest: d }); tono({ f: 990, dur: 0.09, vol: 0.06, tipo: 'triangle', delay: 0.05, dest: d }); ruido({ dur: 0.18, f: 1400, f2: 400, tipo: 'bandpass', q: 1.4, vol: 0.14, dest: d }); }
+    else { ruido({ dur: 0.16, f: 1300, f2: 380, tipo: 'bandpass', q: 1.4, vol: 0.16, dest: d }); }
+  },
+  amortiguar(on) { if (!buses()) return; filtroSfx.frequency.setTargetAtTime(on ? 700 : 20000, ctx.currentTime, on ? 0.04 : 0.08); },
+});

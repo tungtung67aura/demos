@@ -7,7 +7,56 @@ import { pint, caja } from './mvd2.js';
 export const OX = 0, OZ = 2500, PISO_B = 1.2;
 export const AZOTEA = 3.66; // techo visible de casa/conventillo (losa 3.40–3.65)
 export const X0 = -58, X1 = 58, Z0 = -52, Z1 = 54;
-export const wx = x => OX + x, wz = z => OZ + z;
+// v12: calles anchas. El barrio se diseñó en "coords de barrio" (u) con calles de 6.5–7 m
+// (calzada de 4 m y veredas de 1.15 m). Ahora cada banda de calle se estira a ~12.5–13 m en el
+// mundo (calzada de 7–8 m y veredas de 2.6 m) sin deformar las manzanas: fuera de las bandas
+// la escala es 1 y adentro de cada banda los primeros/últimos 1.5 m también (lo pegado a la
+// fachada no se mueve). El centro del barrio queda en su lugar.
+export const BANDAS_X = [[-41.25, -34.75], [-7.25, -0.75], [26.75, 33.25]];
+export const BANDAS_Z = [[-37.5, -30.5], [-5.5, 1.5], [26.5, 33.5]];
+export const ANCHO_X = 12.5, ANCHO_Z = 13, VEREDA = 2.6, VEREDA_C = 1.15;
+const MG = 1.5;
+function estirador(B, W) {
+  const E = B.map(([a, b]) => W - (b - a));
+  const C = E[0] + E[1] / 2; // el centro de la banda del medio no se mueve
+  const f = u => {
+    let off = 0;
+    for (let i = 0; i < B.length; i++) {
+      const [a, b] = B[i], w = b - a;
+      if (u <= a) break;
+      if (u >= b) { off += E[i]; continue; }
+      const t = u - a;
+      const d = t <= MG ? t : t >= w - MG ? W - (w - t) : MG + (t - MG) * (W - 2 * MG) / (w - 2 * MG);
+      return a + off + d - C;
+    }
+    return u + off - C;
+  };
+  const inv = X => {
+    let off = 0; X += C;
+    for (let i = 0; i < B.length; i++) {
+      const [a, b] = B[i], w = b - a, A = a + off;
+      if (X <= A) break;
+      if (X >= A + W) { off += E[i]; continue; }
+      const d = X - A;
+      const t = d <= MG ? d : d >= W - MG ? w - (W - d) : MG + (d - MG) * (w - 2 * MG) / (W - 2 * MG);
+      return a + t;
+    }
+    return X - off;
+  };
+  return { f, inv };
+}
+const SX = estirador(BANDAS_X, ANCHO_X), SZ = estirador(BANDAS_Z, ANCHO_Z);
+export const wx = x => OX + SX.f(x), wz = z => OZ + SZ.f(z);
+export const ux = xw => SX.inv(xw - OX), uz = zw => SZ.inv(zw - OZ); // mundo → barrio
+// coordenada pegada al cordón: si u cae en el margen de una banda, va al borde de la vereda ancha
+const cordonDe = (u, B, f, k = VEREDA - 0.35) => {
+  for (const [a, b] of B) {
+    if (u >= a - 0.01 && u <= a + MG) return f(a) + k;
+    if (u <= b + 0.01 && u >= b - MG) return f(b) - k;
+  }
+  return f(u);
+};
+export const cx_ = (u, k) => OX + cordonDe(u, BANDAS_X, SX.f, k), cz_ = (u, k) => OZ + cordonDe(u, BANDAS_Z, SZ.f, k);
 
 const Y = new THREE.Vector3(0, 1, 0);
 let sem = 31011;
@@ -40,6 +89,21 @@ COLS.forEach((c, a) => FILAS.forEach((f, b) => {
   if (b === 1 && a === 2) { CUADRAS.push({ x0: c[0], x1: 11.4, z0: f[0], z1: f[1] }, { x0: 14.6, x1: c[1], z0: f[0], z1: f[1] }); return; }
   CUADRAS.push({ x0: c[0], x1: c[1], z0: f[0], z1: f[1] });
 }));
+// v12: veredas en mundo (las que dan a una calle miden 2.6 m; al callejón o al borde, 1.15)
+const ladoAncho = (eje, pos, s) => {
+  for (const [a, b] of (eje === 'z' ? BANDAS_Z : BANDAS_X)) if ((s < 0 && Math.abs(pos - b) < 0.05) || (s > 0 && Math.abs(pos - a) < 0.05)) return VEREDA;
+  return VEREDA_C;
+};
+export const VEREDAS_W = [], CORDONES_W = [];
+for (const M of CUADRAS.concat([{ x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5 }])) {
+  const x0 = wx(M.x0), x1 = wx(M.x1), z0 = wz(M.z0), z1 = wz(M.z1);
+  const L = ladoAncho('x', M.x0, -1), R = ladoAncho('x', M.x1, 1), D = ladoAncho('z', M.z0, -1), U = ladoAncho('z', M.z1, 1);
+  VEREDAS_W.push({ x0: x0 - L, z0: z0 - D, x1: x1 + R, z1: z0, ancha: D > 2 }, { x0: x0 - L, z0: z1, x1: x1 + R, z1: z1 + U, ancha: U > 2 },
+    { x0: x0 - L, z0, x1: x0, z1, ancha: L > 2 }, { x0: x1, z0, x1: x1 + R, z1, ancha: R > 2 });
+  const c = 0.16;
+  CORDONES_W.push({ x0: x0 - L, z0: z0 - D, x1: x1 + R, z1: z0 - D + c }, { x0: x0 - L, z0: z1 + U - c, x1: x1 + R, z1: z1 + U },
+    { x0: x0 - L, z0: z0 - D, x1: x0 - L + c, z1: z1 + U }, { x0: x1 + R - c, z0: z0 - D, x1: x1 + R, z1: z1 + U });
+}
 export const ZONAS = [
   { id: 'plaza', nombre: 'Plazoleta Yi', x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5, caliente: true },
   { id: 'e', nombre: 'La policlínica', x0: 11.4, x1: 26.75, z0: 1.5, z1: 26.5, caliente: true },
@@ -114,6 +178,14 @@ function cruzaVia(x0, z0, x1, z1) {
   return false;
 }
 
+// v12: qué ropa tiene un finado según dónde está (el oficio del lugar más cercano)
+const LUGAR_LOCAL = { farmacia: 'salud', policlinica: 'salud', garaje: 'taller', ferreteria: 'taller', comisaria: 'poli', boliche: 'boliche', almacen: 'boliche', kiosco: 'boliche', escuela: 'escuela', deposito: 'deposito' };
+export function lugarDe(x, z) {
+  let mejor = 'barrio', dm = 13 * 13;
+  for (const id in LOCALES_POS) { const L = LOCALES_POS[id], d = (L.x - x) ** 2 + (L.z - z) ** 2; if (d < dm && LUGAR_LOCAL[id]) { dm = d; mejor = LUGAR_LOCAL[id]; } }
+  if (x > 11.4 && x < 14.6 && z > 1.5 && z < 26.5) mejor = 'salud'; // el callejón de la policlínica
+  return mejor;
+}
 export function crearBarrio(ctx) {
   sem = 31011;
   const geo = ctx.geo, edif = ctx.edif; // edif[id] = []
@@ -124,43 +196,48 @@ export function crearBarrio(ctx) {
   const pisoCaja = (w, h, d, x, z, hex, y = 0) => geo.push(caja(w, h, d, wx(x), PISO_B + y, wz(z), hex));
   const bloqueW = (x, z, w, d, top) => ctx.bloque(I, wx(x), wz(z), w, d, top);
 
-  // ----- suelo: calzada, veredas, plaza, patios -----
-  pisoCaja(X1 - X0 + 8, 0.06, Z1 - Z0 + 8, 0, 1, 0x3a3a3c, -0.06); // losa base
-  // calles H
-  for (const z of [-34, -2, 30]) pisoCaja(X1 - X0 + 2, 0.04, 7.2, 0, z, 0x2c2c2e);
-  // calles V
-  for (const x of [-38, -4, 30]) pisoCaja(6.7, 0.04, Z1 - Z0, x, 1, 0x2c2c2e);
-  // callejón
-  pisoCaja(3.4, 0.04, 58, 13, -2, 0x353330);
-  // veredas alrededor de cada manzana (anillo de 1.3 m)
-  for (const M of CUADRAS.concat([{ x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5 }])) {
-    const p = 1.15;
-    pisoCaja(M.x1 - M.x0 + p * 2, 0.07, p, (M.x0 + M.x1) / 2, M.z0 - p / 2, 0x8a8680);
-    pisoCaja(M.x1 - M.x0 + p * 2, 0.07, p, (M.x0 + M.x1) / 2, M.z1 + p / 2, 0x8a8680);
-    pisoCaja(p, 0.07, M.z1 - M.z0, M.x0 - p / 2, (M.z0 + M.z1) / 2, 0x8a8680);
-    pisoCaja(p, 0.07, M.z1 - M.z0, M.x1 + p / 2, (M.z0 + M.z1) / 2, 0x8a8680);
+  // ----- suelo (v12, en coords de mundo): calzada ancha, veredas de 2.6 m con cordón, cebras -----
+  const rectW = (x0, z0, x1, z1, h, hex, y = 0, k = 1) => geo.push(caja(x1 - x0, h, z1 - z0, (x0 + x1) / 2, PISO_B + y, (z0 + z1) / 2, hex, k));
+  rectW(wx(X0 - 4), wz(Z0 - 4), wx(X1 + 4), wz(Z1 + 4), 0.06, 0x3a3a3c, -0.06); // losa base
+  for (const [a, b] of BANDAS_Z) rectW(wx(X0 - 1), wz(a) - 0.1, wx(X1 + 1), wz(b) + 0.1, 0.04, 0x2c2c2e); // calles H
+  for (const [a, b] of BANDAS_X) rectW(wx(a) - 0.1, wz(Z0), wx(b) + 0.1, wz(Z1), 0.04, 0x2c2c2e);     // calles V
+  rectW(wx(11.3), wz(-31), wx(14.7), wz(27), 0.04, 0x353330);                                          // callejón
+  // parches de asfalto viejo y manchas de aceite (rompen el gris parejo de la calzada ancha)
+  for (const [a, b] of BANDAS_Z) for (let x = X0 + 6; x < X1 - 6; x += 9 + rnd() * 8) {
+    const zc = (wz(a) + wz(b)) / 2 + (rnd() - 0.5) * 5, L = 1.5 + rnd() * 3, A = 0.8 + rnd() * 1.6;
+    rectW(wx(x) - L / 2, zc - A / 2, wx(x) + L / 2, zc + A / 2, 0.006, rnd() < 0.5 ? 0x29292b : 0x303032, 0.04);
   }
-  // plaza: damero
-  for (let a = 0; a < 10; a++) for (let b = 0; b < 6; b++) {
-    const x = -34.75 + 2.3 * a + 1.15, z = 1.5 + 2.08 * b + 1.04;
-    if (x < 11.2) pisoCaja(2.2, 0.05, 2.0, x, z, (a + b) % 2 ? 0x9a9488 : 0xb0aa9a);
+  for (const [a, b] of BANDAS_X) for (let z = Z0 + 6; z < Z1 - 6; z += 9 + rnd() * 8) {
+    const xc = (wx(a) + wx(b)) / 2 + (rnd() - 0.5) * 5, L = 1.5 + rnd() * 3, A = 0.8 + rnd() * 1.6;
+    rectW(xc - A / 2, wz(z) - L / 2, xc + A / 2, wz(z) + L / 2, 0.006, rnd() < 0.5 ? 0x29292b : 0x303032, 0.04);
   }
-  // patio conventillo y patio boliche
-  pisoCaja(22.7, 0.05, 7.9, 44.6, 22.55, 0x4a4842); // playa del depósito
-  pisoCaja(8.5, 0.05, 2.8, -49.5, -47.7, 0x5a4a3a);
-
-  // cordón (visual, bajo)
-  const cordon = (x0, z0, x1, z1) => {
-    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 2));
-    for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
-      geo.push(caja(Math.abs(x1 - x0) > Math.abs(z1 - z0) ? L / n : 0.14, 0.12, Math.abs(z1 - z0) > Math.abs(x1 - x0) ? L / n : 0.14, wx(x), PISO_B, wz(z), 0xb8b0a4));
-    }
-  };
-  for (const M of CUADRAS) {
-    cordon(M.x0, M.z0, M.x1, M.z0); cordon(M.x0, M.z1, M.x1, M.z1);
-    cordon(M.x0, M.z0, M.x0, M.z1); cordon(M.x1, M.z0, M.x1, M.z1);
+  // veredas (anillo por cuadra; ancho según dé a una calle o al callejón/borde) + cordón
+  for (const V of VEREDAS_W) rectW(V.x0, V.z0, V.x1, V.z1, 0.07, 0x8a8680);
+  for (const C of CORDONES_W) rectW(C.x0, C.z0, C.x1, C.z1, 0.09, 0xb4ada2);
+  // juntas de las baldosas de la vereda (líneas finas cada 1.6 m, solo en las anchas)
+  for (const V of VEREDAS_W) if (V.ancha) {
+    const largoX = V.x1 - V.x0 > V.z1 - V.z0;
+    if (largoX) for (let x = V.x0 + 1.6; x < V.x1 - 0.4; x += 1.6) rectW(x - 0.03, V.z0, x + 0.03, V.z1, 0.004, 0x6e6a64, 0.07);
+    else for (let z = V.z0 + 1.6; z < V.z1 - 0.4; z += 1.6) rectW(V.x0, z - 0.03, V.x1, z + 0.03, 0.004, 0x6e6a64, 0.07);
   }
+  // cebras en cada cruce y línea punteada al medio de cada calle
+  const BLANCO = 0xd6d2c6, yP = 0.04;
+  for (const [xa, xb] of BANDAS_X) for (const [za, zb] of BANDAS_Z) {
+    const X0w = wx(xa) + VEREDA + 0.3, X1w = wx(xb) - VEREDA - 0.3, Z0w = wz(za) + VEREDA + 0.3, Z1w = wz(zb) - VEREDA - 0.3;
+    for (const zc of [wz(za) - 2.2, wz(zb) + 2.2]) for (let x = X0w + 0.25; x < X1w; x += 1.0) rectW(x - 0.25, zc - 1.4, x + 0.25, zc + 1.4, 0.006, BLANCO, yP, 0.8 + rnd() * 0.25);
+    for (const xc of [wx(xa) - 2.2, wx(xb) + 2.2]) for (let z = Z0w + 0.25; z < Z1w; z += 1.0) rectW(xc - 1.4, z - 0.25, xc + 1.4, z + 0.25, 0.006, BLANCO, yP, 0.8 + rnd() * 0.25);
+  }
+  const enCruce = (x, z) => BANDAS_X.some(([a, b]) => x > wx(a) - 4.5 && x < wx(b) + 4.5) && BANDAS_Z.some(([a, b]) => z > wz(a) - 4.5 && z < wz(b) + 4.5);
+  for (const [a, b] of BANDAS_Z) { const zc = (wz(a) + wz(b)) / 2; for (let x = wx(X0 + 3); x < wx(X1 - 3); x += 6) if (!enCruce(x, zc)) rectW(x - 1.1, zc - 0.07, x + 1.1, zc + 0.07, 0.006, BLANCO, yP, 0.6 + rnd() * 0.3); }
+  for (const [a, b] of BANDAS_X) { const xc = (wx(a) + wx(b)) / 2; for (let z = wz(Z0 + 3); z < wz(Z1 - 3); z += 6) if (!enCruce(xc, z) && !(z > wz(1.5) && z < wz(26.5) && a < 0 && a > -10)) rectW(xc - 0.07, z - 1.1, xc + 0.07, z + 1.1, 0.006, BLANCO, yP, 0.6 + rnd() * 0.3); }
+  // plaza: damero completo (baldosas de 2.2 × 2.0 en todo el rectángulo)
+  { const x0 = wx(-34.75), x1 = wx(11.4), z0 = wz(1.5), z1 = wz(26.5);
+    const na = Math.round((x1 - x0) / 2.3), nb = Math.round((z1 - z0) / 2.08), pa = (x1 - x0) / na, pb = (z1 - z0) / nb;
+    for (let a = 0; a < na; a++) for (let b = 0; b < nb; b++) { const x = x0 + pa * (a + 0.5), z = z0 + pb * (b + 0.5); rectW(x - pa / 2 + 0.05, z - pb / 2 + 0.05, x + pa / 2 - 0.05, z + pb / 2 - 0.05, 0.05, (a + b) % 2 ? 0x9a9488 : 0xb0aa9a); }
+  }
+  // patios: playa del depósito y patio del Hacha
+  rectW(wx(33.25), wz(18.6), wx(55.95), wz(26.5), 0.05, 0x4a4842);
+  rectW(wx(-53.75), wz(-49.1), wx(-45.25), wz(-46.3), 0.05, 0x5a4a3a);
 
   // ----- macizos: rellenan la manzana menos locales y huecos -----
   function macizo(id, x0, z0, x1, z1, h, color) {
@@ -326,14 +403,28 @@ export function crearBarrio(ctx) {
   // perímetro: cada boca de calle que da al borde se cierra con algo físico
   // H (x = ±borde) y V (z = ±borde). El portón norte (x = -4) lo tapa el furgón.
   bus(X0 + 1.4, -34, 0.08, '121'); bus(X0 + 1.4, 30, -0.1, '64');
-  barricada(X0 + 0.9, -2, Math.PI / 2, 7.6); escombro(X0 + 2.6, -3.4, 2.4); auto(X0 + 3.6, 0.2, 1.2, 0x5a5a5a, 1);
+  barricada(X0 + 0.9, -2, Math.PI / 2, 12.2); escombro(X0 + 2.6, -3.4, 2.4); auto(X0 + 3.6, 0.2, 1.2, 0x5a5a5a, 1);
   bus(X1 - 1.4, -2, 0.12, '185'); bus(X1 - 1.4, 30, -0.06, '21');
   contenedor(X1 - 1.6, -34, 0, 0x8a3a2a); barricada(X1 - 3.4, -36.6, Math.PI / 2, 2.4); barricada(X1 - 3.4, -31.4, Math.PI / 2, 2.4);
   bus(-38, Z0 + 1.4, Math.PI / 2 + 0.06, '185'); bus(-4, Z0 + 1.4, Math.PI / 2 - 0.05, '121'); bus(30, Z0 + 1.4, Math.PI / 2, '21');
   bus(-38, Z1 - 1.4, Math.PI / 2 - 0.08, '64');
   contenedor(30, Z1 - 1.6, Math.PI / 2, 0x2a6a8a); escombro(27.8, Z1 - 4, 2.2); barricada(32.6, Z1 - 4.2, 0, 1.8);
   // portón norte: el furgón en el medio y barricadas a los costados
-  barricada(-6.2, 52.6, 0, 2.4); barricada(-1.8, 52.6, 0, 2.4);
+  { const a = wx(-7.25) + 0.25, b = wx(-0.75) - 0.25, va = wx(ESCAPE.x) - 1.2, vb = wx(ESCAPE.x) + 1.2;
+    barricada(ux((a + va) / 2), 52.6, 0, va - a - 0.9); barricada(ux((vb + b) / 2), 52.6, 0, b - vb - 0.9); }
+  // v12: con las calles anchas, detrás de cada cierre va una fila de New Jersey de borde a borde
+  const jersey = (X, Z, ry, largo) => {
+    const M = new THREE.Matrix4().makeRotationY(ry).setPosition(X, PISO_B, Z), g = [];
+    for (let t = -largo / 2 + 0.6; t < largo / 2; t += 1.25) {
+      const k = 0.85 + rnd() * 0.25;
+      g.push(caja(1.2, 0.35, 0.62, t, 0, 0, 0x9a968e, k), caja(1.2, 0.5, 0.34, t, 0.35, 0, 0xa8a49a, k), caja(1.2, 0.12, 0.2, t, 0.85, 0, 0xa8a49a, k));
+      if (rnd() < 0.5) g.push(caja(0.5, 0.1, 0.35, t, 0.5, -0.01, 0xc8302a, 0.9));
+    }
+    for (const q of g) geo.push(q.applyMatrix4(M));
+    ctx.bloque(M, 0, 0, largo, 0.7, 1.0);
+  };
+  for (const [a, b] of BANDAS_Z) for (const X of [wx(X0) - 0.5, wx(X1) + 0.5]) jersey(X, (wz(a) + wz(b)) / 2, Math.PI / 2, wz(b) - wz(a) + 0.4);
+  for (const [a, b] of BANDAS_X) for (const Z of [wz(Z0) - 0.5, wz(Z1) + 0.5]) jersey((wx(a) + wx(b)) / 2, Z, 0, wx(b) - wx(a) + 0.4);
   for (const [x, z] of [[46, -36.4], [-24, 31.6], [20, 28.4], [-36.4, -12], [31.8, -20]]) escombro(x, z, 1.4);
 
   // autos en las calles
@@ -344,6 +435,14 @@ export function crearBarrio(ctx) {
     [-20, 29, 0.3, 0x2a3a5a], [8, 31, -0.8, 0xd8d0b8], [-4, 18, 0.2, 0xe8e4da],
     [13, -20, 0.15, 0x4a4a8a], [44, -2, -0.4, 0x8a3a2a]
   ];
+  // v12: autos estacionados contra el cordón (la calle ancha deja lugar para estacionar)
+  { const P = [], hx = [0x6a2a2a, 0x2a3a4a, 0xc8c0a8, 0x3a5a3a, 0x8a8a8a, 0x1a1a1a, 0x5a4a8a, 0xb88a3a, 0x2a5a8a, 0x8a1a1a, 0xd8d4c8, 0x4a3a2a];
+    const ladoZ = (i, x, norte) => { const [a, b] = BANDAS_Z[i]; P.push([wx(x), norte ? wz(b) - VEREDA - 1.15 : wz(a) + VEREDA + 1.15, Math.PI / 2 + (rnd() - 0.5) * 0.08]); };
+    const ladoX = (i, z, este) => { const [a, b] = BANDAS_X[i]; P.push([este ? wx(b) - VEREDA - 1.15 : wx(a) + VEREDA + 1.15, wz(z), (rnd() - 0.5) * 0.08]); };
+    ladoZ(0, 18, false); ladoZ(0, 52, true); ladoZ(1, -24, true); ladoZ(1, 20, false); ladoZ(2, -50, false); ladoZ(2, 44, true);
+    ladoX(0, -20, true); ladoX(0, 44, false); ladoX(1, -16, false); ladoX(1, 40, true); ladoX(2, -44, false); ladoX(2, 22, true);
+    P.forEach((p, i) => auto(ux(p[0]), uz(p[1]), p[2], hx[i % hx.length]));
+  }
   const autosAlarma = [];
   AUTOS.forEach((a, i) => {
     const M = auto(a[0], a[1], a[2], a[3], a[4]);
@@ -365,8 +464,9 @@ export function crearBarrio(ctx) {
 
   // cables entre manzanas (tirantes finos)
   const cable = (x0, z0, x1, z1, y = 5.4) => {
-    const L = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(x1 - x0, z1 - z0);
-    const M = Mw((x0 + x1) / 2, (z0 + z1) / 2, ang);
+    const X0w = wx(x0), Z0w = wz(z0), X1w = wx(x1), Z1w = wz(z1);
+    const L = Math.hypot(X1w - X0w, Z1w - Z0w), ang = Math.atan2(X1w - X0w, Z1w - Z0w);
+    const M = new THREE.Matrix4().makeRotationY(ang).setPosition((X0w + X1w) / 2, PISO_B, (Z0w + Z1w) / 2);
     geo.push(caja(0.04, 0.04, L, 0, y - PISO_B, 0, 0x1a1a1a).applyMatrix4(M));
   };
   cable(-41, 26, -35, 33, 5.8); cable(-8, 26, -8, 33, 6.0); cable(14, 26, 26, 33, 5.6);
@@ -374,13 +474,13 @@ export function crearBarrio(ctx) {
   cable(11, 20, 15, 20, 5.2); cable(-20, 26, -20, 33, 6.2);
 
   // faroles de calle (emisivos en ctx.luz + halo)
-  const farol = (x, z) => {
-    const M = Mw(x, z);
+  const farol = (x0, z0) => {
+    const x = cx_(x0, VEREDA - 0.45), z = cz_(z0, VEREDA - 0.45), M = new THREE.Matrix4().setPosition(x, PISO_B, z);
     geo.push(caja(0.12, 4.6, 0.12, 0, 0, 0, 0x4a4a4a).applyMatrix4(M));
     const lam = caja(0.35, 0.25, 0.35, 0, 4.55, 0, 0xffe8b0);
     ctx.luz.push(lam.applyMatrix4(M));
-    ctx.halo(wx(x), PISO_B + 4.7, wz(z)); if (ctx.farol) ctx.farol(wx(x), PISO_B + 4.45, wz(z));
-    bloqueW(x, z, 0.25, 0.25, 4.6);
+    ctx.halo(x, PISO_B + 4.7, z); if (ctx.farol) ctx.farol(x, PISO_B + 4.45, z);
+    ctx.bloque(I, x, z, 0.25, 0.25, 4.6);
   };
   for (const [x, z] of [[-35.2, -31.2], [-1.2, -31.2], [32.8, -31.2], [-35.2, 0.8], [-1.2, 0.8], [32.8, 0.8], [-35.2, 32.8], [-1.2, 32.8], [32.8, 32.8], [14.8, -10], [14.8, 18], [-20, 14], [4, 14]]) farol(x, z);
 
@@ -400,7 +500,7 @@ export function crearBarrio(ctx) {
     [-36, 27.2, Math.PI, 'SAN JOSÉ'], [-6, 27.2, Math.PI, 'YI'],
     [-34.4, -34, Math.PI / 2, 'BVAR. ARTIGAS'], [12, 14, Math.PI / 2, 'PASAJE 214']
   ]) {
-    const M = Mw(x, z, ry);
+    const M = new THREE.Matrix4().makeRotationY(ry).setPosition(cx_(x, VEREDA - 0.5), PISO_B, cz_(z, VEREDA - 0.5));
     geo.push(caja(0.08, 2.6, 0.08, 0, 0, 0, 0x5a5a5a).applyMatrix4(M));
     ctx.cartel(txt, '#1a6a3a', '#ffffff', 1.4, 0.26, 0, 2.5, -0.05, Math.PI, M);
     ctx.bloque(M, 0, 0, 0.2, 0.2, 2.6);
@@ -451,6 +551,73 @@ export function crearBarrio(ctx) {
     ctx.cartel('EL FLACO · SALE CON NAFTA', '#2a1a10', '#ffd040', 2.0, 0.28, 0, 2.5, -2.75, Math.PI, M);
   }
 
+  // ----- v12: lo que dejó el desastre (emergencia, saqueo, cosas tiradas, carteles pintados a mano) -----
+  { const MW = (X, Zw, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(X, PISO_B, Zw);
+    const pon = (M, g) => { for (const q of g) geo.push(q.applyMatrix4(M)); };
+    // patrullero abandonado frente a la Seccional, con la barra de luces prendida y bolsas de arena en la puerta
+    { const X = wx(8.6), Zw = wz(33.5) - VEREDA - 1.5;
+      const M = auto(ux(X), uz(Zw), Math.PI / 2 + 0.35, 0xe8e8ec);
+      pon(M.clone(), [caja(1.82, 0.16, 1.2, 0, 0.62, 0.4, 0x1c2a6a), caja(1.82, 0.16, 1.0, 0, 0.62, -1.4, 0x1c2a6a), caja(1.0, 0.08, 0.25, 0, 1.32, 0.15, 0x2a2a2a)]);
+      for (const [x, hex] of [[-0.28, 0xff2a2a], [0.28, 0x2a5aff]]) ctx.luz.push(caja(0.42, 0.12, 0.22, x, 1.38, 0.15, hex).applyMatrix4(M));
+      const Zp = wz(33.5) - 1.1; barricada(ux(wx(9.6)), uz(Zp), 0, 2.6); barricada(ux(wx(16.4)), uz(Zp), 0, 2.6);
+    }
+    // ambulancia con las puertas de atrás abiertas, la camilla tirada y el reguero, frente a la policlínica
+    { const X = wx(26.75) + VEREDA + 1.5, Zw = wz(11.5), M = MW(X, Zw, 0.12), BL = 0xf2f2ee;
+      pon(M.clone(), [caja(2.1, 2.3, 5.6, 0, 0.45, 0, BL), caja(2.12, 0.28, 5.62, 0, 1.25, 0, 0xe86a10), caja(1.9, 0.75, 0.06, 0, 1.75, -2.82, 0x1a2a3a),
+        caja(2.0, 0.85, 1.6, 0, 0.45, -2.0, BL), caja(0.06, 0.6, 1.0, 1.06, 1.6, -1.6, 0x1a2a3a), caja(0.06, 0.6, 1.0, -1.06, 1.6, -1.6, 0x1a2a3a),
+        caja(1.0, 2.1, 0.06, -1.45, 0.5, 2.86, BL).applyMatrix4(new THREE.Matrix4().makeRotationY(-1.2).setPosition(-0.55, 0, 3.15).multiply(new THREE.Matrix4().makeTranslation(0.95, 0, -2.86))),
+        caja(1.0, 2.1, 0.06, 1.45, 0.5, 2.86, BL).applyMatrix4(new THREE.Matrix4().makeRotationY(1.3).setPosition(0.55, 0, 3.15).multiply(new THREE.Matrix4().makeTranslation(-0.95, 0, -2.86)))]);
+      for (const [a, b] of [[-1, -1.9], [1, -1.9], [-1, 1.8], [1, 1.8]]) geo.push(pint(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 10).rotateZ(Math.PI / 2).translate(a * 0.98, 0.42, b), 0x111111).applyMatrix4(M));
+      for (const [x, hex] of [[-0.6, 0xff2a2a], [0.6, 0xff2a2a], [0, 0xffffff]]) ctx.luz.push(caja(0.36, 0.14, 0.2, x, 2.78, -2.4, hex).applyMatrix4(M));
+      ctx.bloque(M, 0, 0, 2.1, 5.6, 2.75);
+      const Mc = MW(X - 0.4, Zw + 4.4, 0.9); // camilla volcada
+      pon(Mc, [caja(0.6, 0.08, 1.9, 0, 0.55, 0, 0x8a8a90), caja(0.55, 0.1, 1.7, 0, 0.63, 0, 0x2a5a8a), caja(0.04, 0.55, 0.04, -0.26, 0, -0.8, 0x6a6a70), caja(0.04, 0.55, 0.04, 0.26, 0, 0.8, 0x6a6a70), caja(0.04, 0.55, 0.04, 0.26, 0, -0.8, 0x6a6a70)]);
+      for (let k = 0; k < 7; k++) geo.push(caja(0.4 + rnd() * 0.4, 0.006, 0.3 + rnd() * 0.3, X - 0.6 + (rnd() - 0.5) * 1.2, PISO_B + 0.045, Zw + 3 + k * 0.6, 0x3a0505, 0.8 + rnd() * 0.3));
+    }
+    // obra en el cruce de Yi y Soriano: tapa levantada, conos con cinta y un caballete de DESVÍO
+    { const cx = (wx(-7.25) + wx(-0.75)) / 2 + 2.2, cz = (wz(-5.5) + wz(1.5)) / 2 - 1.8, R = 1.9;
+      geo.push(caja(1.1, 0.03, 1.1, cx, PISO_B + 0.04, cz, 0x050505), caja(1.0, 0.05, 1.0, cx + 1.0, PISO_B + 0.04, cz + 0.6, 0x2a2a2c));
+      const conos = [[-R, -R], [R, -R], [R, R], [-R, R]].map(([a, b]) => [cx + a, cz + b]);
+      for (const [x, z] of conos) { geo.push(pint(new THREE.ConeGeometry(0.2, 0.7, 8).translate(x, PISO_B + 0.39, z), 0xf06010), caja(0.4, 0.04, 0.4, x, PISO_B + 0.04, z, 0xf06010), pint(new THREE.CylinderGeometry(0.115, 0.135, 0.1, 8).translate(x, PISO_B + 0.42, z), 0xf0f0f0)); }
+      for (let k = 0; k < 4; k++) { const [x0, z0] = conos[k], [x1, z1] = conos[(k + 1) % 4], L = Math.hypot(x1 - x0, z1 - z0); geo.push(caja(0.02, 0.07, L, 0, 0, 0, k % 2 ? 0xe8d020 : 0xd8c018).applyMatrix4(MW((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0)).multiply(new THREE.Matrix4().makeTranslation(0, 0.62, 0)))); }
+      ctx.bloque(I, cx, cz, R * 2, R * 2, 0.8);
+      const Md = MW(cx - R - 1.4, cz, Math.PI / 2);
+      pon(Md.clone(), [caja(1.6, 0.32, 0.05, 0, 0.7, 0, 0xf0f0f0), caja(0.06, 1.05, 0.06, -0.7, 0, 0.12, 0x8a8a8a), caja(0.06, 1.05, 0.06, 0.7, 0, 0.12, 0x8a8a8a), caja(0.06, 1.05, 0.06, -0.7, 0, -0.12, 0x8a8a8a), caja(0.06, 1.05, 0.06, 0.7, 0, -0.12, 0x8a8a8a)]);
+      for (let k = 0; k < 4; k++) geo.push(caja(0.2, 0.3, 0.06, -0.6 + k * 0.4, 0.71, 0.001, 0xd02020).applyMatrix4(Md));
+      ctx.cartel('DESVÍO', '#f0f0f0', '#c81e1e', 1.0, 0.22, 0, 0.86, -0.04, Math.PI, Md);
+    }
+    // auto quemado (Ciudadela, oeste): carrocería negra, mancha de hollín y vidrios
+    { const X = wx(-47), Zw = wz(-37.5) + VEREDA + 2.2, M = auto(ux(X), uz(Zw), 1.9, 0x161412);
+      geo.push(caja(4.6, 0.006, 3.2, X, PISO_B + 0.043, Zw, 0x0c0b0a, 0.9));
+      for (let k = 0; k < 12; k++) geo.push(caja(0.08, 0.004, 0.06, X + (rnd() - 0.5) * 3.4, PISO_B + 0.048, Zw + (rnd() - 0.5) * 2.4, 0x9ab8c8));
+      const p = new THREE.Vector3(0, 0.9, 0.4).applyMatrix4(M); ctx.fuego(p.x, p.y, p.z);
+    }
+    // saqueo: la farmacia con la persiana forzada, cajas y blisters tirados en el callejón
+    { const X = wx(14.6) - 1.0, Zw = wz(8.0);
+      for (let k = 0; k < 6; k++) geo.push(caja(0.45, 0.3, 0.35, 0, 0, 0, 0x9a7a4a, 0.75 + rnd() * 0.3).applyMatrix4(MW(X + (rnd() - 0.5) * 1.6, Zw + (rnd() - 0.5) * 3.2, rnd() * 6)));
+      for (let k = 0; k < 22; k++) geo.push(caja(0.1, 0.012, 0.06, X + (rnd() - 0.5) * 2.2, PISO_B + 0.05, Zw + (rnd() - 0.5) * 4, rnd() < 0.5 ? 0xe8e8f0 : 0x5ac88a));
+    }
+    // valijas, un carrito de súper y una bici tirada (la gente se fue corriendo)
+    { const val = (X, Zw, ry, hex) => pon(MW(X, Zw, ry), [caja(0.7, 0.5, 0.24, 0, 0, 0, hex), caja(0.24, 0.04, 0.05, 0, 0.5, 0, 0x1a1a1a), caja(0.72, 0.03, 0.26, 0, 0.25, 0, 0x2a2a2a)]);
+      val(wx(-14) , wz(-30.5) - 1.1, 0.4, 0x6a2a3a); val(wx(-13.2), wz(-30.5) - 1.4, 1.6, 0x2a3a5a);
+      const Mc = MW(wx(-41.25) + 1.3, wz(11.5), 0.5), A = 0x9aa0a8, cc = [];
+      for (const z of [-0.45, 0.45]) cc.push(caja(0.55, 0.5, 0.03, 0, 0.45, z, A, 0.7)); for (const x of [-0.27, 0.27]) cc.push(caja(0.03, 0.5, 0.9, x, 0.45, 0, A, 0.7));
+      cc.push(caja(0.55, 0.03, 0.9, 0, 0.45, 0, A), caja(0.5, 0.04, 0.04, 0, 0.98, -0.55, 0xc82a2a));
+      for (const [x, z] of [[-0.22, -0.38], [0.22, -0.38], [-0.22, 0.38], [0.22, 0.38]]) cc.push(caja(0.04, 0.42, 0.04, x, 0.03, z, A), caja(0.06, 0.08, 0.08, x, 0, z, 0x1a1a1a));
+      for (let k = 0; k < 4; k++) cc.push(caja(0.18, 0.2, 0.14, -0.15 + (k % 2) * 0.3, 0.5, -0.2 + (k >> 1) * 0.35, [0xd8b040, 0xc83a2a, 0x2a7a3a, 0xe8e2cc][k]));
+      pon(Mc, cc);
+      const Mb = MW(wx(22), wz(-5.5) + 1.6, 0.3);
+      pon(Mb, [pint(new THREE.TorusGeometry(0.33, 0.03, 5, 14).rotateX(Math.PI / 2).translate(-0.5, 0.03, 0), 0x111111), pint(new THREE.TorusGeometry(0.33, 0.03, 5, 14).rotateX(Math.PI / 2).translate(0.5, 0.03, 0), 0x111111),
+        caja(1.0, 0.03, 0.04, 0, 0.04, 0, 0x2a6ab8), caja(0.6, 0.03, 0.04, 0.05, 0.05, 0.25, 0x2a6ab8).applyMatrix4(new THREE.Matrix4().makeRotationY(0.5)), caja(0.4, 0.03, 0.08, -0.6, 0.06, 0.3, 0x1a1a1a)]);
+    }
+    // carteles pintados a mano (tablas): cuentan lo que pasó sin decir nada
+    const tabla = (txt, X, Zw, ry, y = 2.4, w = 2.2) => { const M = MW(X, Zw, ry); geo.push(caja(w + 0.2, 0.5, 0.04, 0, y - 0.25, 0.0, 0x6a5034).applyMatrix4(M)); ctx.cartel(txt, '#6a5034', '#f0ece0', w, 0.36, 0, y, -0.03, Math.PI, M); };
+    tabla('HAY VIVOS ADENTRO', wx(-25.5), wz(33.8) - 0.05, 0);
+    tabla('NO ENTRAR · INFECTADOS', wx(26.75) + 0.05, wz(21), -Math.PI / 2, 2.6, 2.6);
+    tabla('CERRADO X FIN DEL MUNDO', wx(-41.25) + 0.05, wz(17.5), -Math.PI / 2, 2.6, 2.6);
+    tabla('EL FLACO → PORTÓN NORTE', wx(-10.5), wz(33.5) - 0.05, 0, 2.2, 2.6);
+  }
+
   // ----- azoteas (casa + conventillo, unidas) con escalera de hierro a la calle -----
   const pisos = [], rampas = [];
   const AZ = PISO_B + AZOTEA;
@@ -473,27 +640,63 @@ export function crearBarrio(ctx) {
   geo.push(cil(0.8, 1.4, wx(-51.5), AZ, wz(36.4), 0x7a8a9a, 10), caja(0.06, 2.2, 0.06, wx(-46), AZ, wz(49), 0x3a3a3a), caja(1.4, 0.04, 0.04, wx(-46), AZ + 2.0, wz(49), 0x3a3a3a));
 
   // ----- zombis pre-colocados -----
-  const Z = [];
-  const addZ = (x, z, tipo, modo, extra) => Z.push({ x: wx(x), z: wz(z), tipo, modo, ...(extra || {}) });
-  // plaza (caliente)
-  const plazaZ = ['normal', 'normal', 'corredor', 'normal', 'tanque', 'normal', 'corredor', 'normal', 'normal', 'gateador', 'normal', 'corredor'];
-  plazaZ.forEach((t, i) => { const a = i / plazaZ.length * 6.28, r = 3.5 + (i % 4) * 2.2; addZ(-12 + Math.cos(a) * r, 14 + Math.sin(a) * r, t, i % 5 === 0 ? 'tirado' : 'deambula', { caliente: 'plaza' }); });
-  // policlínica: el callejón y la esquina; dos encerrados adentro (puerta con llave)
-  [[13, 8, 'normal'], [12.4, 12, 'corredor'], [13.6, 16, 'normal'], [12.8, 21, 'normal'], [13.2, 24.6, 'gateador'], [24, 29, 'normal'], [18, -0.6, 'normal'], [28.6, 20, 'corredor']].forEach(p => addZ(p[0], p[1], p[2], p[2] === 'gateador' ? 'tirado' : 'deambula', { caliente: 'e' }));
-  addZ(19.1, 18.4, 'normal', 'encerrado', { local: 'policlinica', caliente: 'e' });
-  addZ(19.8, 16.8, 'corredor', 'encerrado', { local: 'policlinica', caliente: 'e' });
-  // depósito: la playa de contenedores y el frente; dos encerrados adentro (puerta rompible)
-  [[36, 21, 'tanque'], [35, 19.6, 'normal'], [48.6, 24.6, 'normal'], [55, 24.6, 'gateador'], [37.4, 25.8, 'normal'], [31.4, 11, 'corredor'], [31.6, 6, 'normal'], [50.4, 19.4, 'corredor']].forEach(p => addZ(p[0], p[1], p[2], p[2] === 'gateador' ? 'tirado' : 'deambula', { caliente: 'dep' }));
-  addZ(41.25, 10.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep' });
-  addZ(43, 12.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep' });
-  // calles y callejones
-  [[-4, -12, 'normal'], [-31, -35, 'normal'], [6, -33, 'corredor'], [-38, -20, 'normal'],
-   [13, -16, 'gateador'], [13, 4, 'normal'], [13, 22, 'normal'],
-   [-37, 14, 'normal'], [-14, 31, 'corredor'], [20, 30, 'normal'], [-4, 36, 'normal'],
-   [30, -8, 'normal'], [-50, -34, 'gateador'], [40, -34, 'normal'], [-8, 4, 'tirado']].forEach(p => addZ(p[0], p[1], p[2] === 'tirado' ? 'normal' : p[2], p[2] === 'gateador' || p[2] === 'tirado' ? 'tirado' : 'deambula'));
-  // encerrados en almacén y boliche
-  addZ(-45.25, 14, 'normal', 'encerrado', { local: 'almacen' });
-  addZ(-49.6, -41.6, 'corredor', 'encerrado', { local: 'boliche' });
+  // v12: reparto con criterio. Sueltos que deambulan solos por las calles, grupitos de 2–4 donde pasó algo
+  // (un choque, la puerta de la escuela), manadas solo en las zonas calientes marcadas, y nada de racimos:
+  // distancia mínima entre puntos. Cada uno trae el día desde el que aparece (el barrio se llena de a poco)
+  // y el "lugar" que decide la ropa (oficios del barrio: enfermeras en la policlínica, mecánicos en el taller…).
+  const Z = [], usados = [];
+  const addZ = (x, z, tipo, modo, extra) => { const e = { x: wx(x), z: wz(z), tipo, modo, dia: 1, lugar: lugarDe(x, z), ...(extra || {}) }; Z.push(e); usados.push([e.x, e.z]); return e; };
+  const libreDe = (X, Zw, d) => usados.every(p => (p[0] - X) ** 2 + (p[1] - Zw) ** 2 >= d * d);
+  const PROTEGIDOS = [...Object.values(NPC_POS).map(p => [p.x, p.z, 11]), [-45.6, -36.3, 9], [SPAWN_J.x, SPAWN_J.z + 2, 15], [ESCAPE.x, ESCAPE.z, 8]];
+  const protegido = (x, z) => PROTEGIDOS.some(([a, b, r]) => (wx(a) - wx(x)) ** 2 + (wz(b) - wz(z)) ** 2 < r * r);
+  const puntoCalle = (x, z) => enHueco(x, z) && !tapaLocal(x - 0.5, z - 0.5, x + 0.5, z + 0.5) && !protegido(x, z) && x > X0 + 3 && x < X1 - 3 && z > Z0 + 3 && z < Z1 - 3;
+  // --- manadas (zonas calientes): repartidas en todo el rectángulo, separadas, no en ronda ---
+  const manada = (zona, n, tipos, minD, evita, dia = 1) => {
+    const q = ZONAS.find(o => o.id === zona); let k = 0, intentos = 0;
+    while (k < n && intentos++ < 600) {
+      const x = q.x0 + 1 + rnd() * (q.x1 - q.x0 - 2), z = q.z0 + 1 + rnd() * (q.z1 - q.z0 - 2);
+      if (!enHueco(x, z) || (evita && evita(x, z)) || !libreDe(wx(x), wz(z), minD)) continue;
+      const t = tipos[k % tipos.length]; addZ(x, z, t === 'tirado' ? 'normal' : t, t === 'gateador' || t === 'tirado' ? 'tirado' : 'deambula', { caliente: zona, dia }); k++;
+    }
+  };
+  const fuera = (x, z) => (x + 12) ** 2 + (z - 14) ** 2 < 12; // la fuente
+  manada('plaza', 9, ['normal', 'normal', 'corredor', 'normal', 'tanque', 'tirado', 'normal', 'corredor', 'gateador'], 3.6, fuera);
+  manada('plaza', 3, ['normal', 'corredor', 'normal'], 3.6, fuera, 3);
+  manada('e', 6, ['normal', 'corredor', 'normal', 'normal', 'gateador', 'corredor'], 3.0, (x, z) => x > 14.6 && z > 1.5); // callejón y esquina, no adentro de la manzana
+  manada('dep', 6, ['tanque', 'normal', 'normal', 'gateador', 'normal', 'corredor'], 3.2, (x, z) => !(z > 18.6 || x < 33.25));
+  manada('dep', 2, ['corredor', 'normal'], 3.2, (x, z) => !(z > 18.6 || x < 33.25), 2);
+  addZ(19.1, 18.4, 'normal', 'encerrado', { local: 'policlinica', caliente: 'e', atuendo: 'enfermera', cuerpo: 'comun' }); // la enfermera de guardia
+  addZ(19.8, 16.8, 'corredor', 'encerrado', { local: 'policlinica', caliente: 'e', atuendo: 'oficinista', cuerpo: 'flaco' }); // el administrativo
+  addZ(41.25, 10.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep', atuendo: 'chofer', cuerpo: 'gordo' }); // el camionero
+  addZ(43, 12.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep', atuendo: 'mecanico', cuerpo: 'alto' }); // el del autoelevador
+  addZ(-49.6, -41.6, 'corredor', 'encerrado', { local: 'boliche', atuendo: 'cocinero', cuerpo: 'comun' }); // el parrillero del Hacha
+  // --- grupitos de 2–4 donde pasó algo ---
+  const GRUPOS = [[-30, -33.5, 3, 1], [10, -34.5, 2, 1], [31, 9.5, 3, 1], [-21, 31.2, 2, 1], [13, 31.5, 2, 1],
+                  [44, -33, 3, 2], [-27, -36.2, 2, 2], [-50, -2.5, 3, 3], [-24, -2, 2, 3], [30, 44, 3, 3], [-38, -46, 2, 4], [40, -3, 2, 4]];
+  for (const [gx, gz, n, dia] of GRUPOS) {
+    let k = 0, intentos = 0;
+    while (k < n && intentos++ < 80) {
+      const a = rnd() * 6.28, r = k === 0 ? rnd() * 0.6 : 1.4 + rnd() * 1.3, x = gx + Math.cos(a) * r, z = gz + Math.sin(a) * r;
+      if (!puntoCalle(x, z) || !libreDe(wx(x), wz(z), 1.3)) continue;
+      addZ(x, z, rnd() < 0.2 ? 'corredor' : 'normal', rnd() < 0.15 ? 'tirado' : 'deambula', { dia, grupo: gx + ',' + gz }); k++;
+    }
+  }
+  // --- sueltos: uno cada tanto por cada calle, lejos de todo lo demás ---
+  const SUELTOS = { 1: 10, 2: 5, 3: 5, 4: 4 };
+  const tramos = [];
+  for (const [a, b] of BANDAS_Z) for (let x = X0 + 6; x < X1 - 6; x += 7) tramos.push([x, (a + b) / 2, 'z', a, b]);
+  for (const [a, b] of BANDAS_X) for (let z = Z0 + 6; z < Z1 - 6; z += 7) tramos.push([(a + b) / 2, z, 'x', a, b]);
+  for (let z = -28; z < 25; z += 7) tramos.push([13, z, 'c', 12, 14]);
+  for (const dia of [1, 2, 3, 4]) {
+    let k = 0, intentos = 0;
+    while (k < SUELTOS[dia] && intentos++ < 900) {
+      const T = tramos[rnd() * tramos.length | 0], lat = (rnd() - 0.5) * (T[4] - T[3]) * 0.8;
+      const x = T[2] === 'x' || T[2] === 'c' ? T[0] + lat : T[0] + (rnd() - 0.5) * 6, z = T[2] === 'z' ? T[1] + lat : T[1] + (rnd() - 0.5) * 6;
+      if (!puntoCalle(x, z) || !libreDe(wx(x), wz(z), dia === 1 ? 11 : 8)) continue;
+      const r = rnd(), tipo = r < 0.14 ? 'corredor' : r < 0.22 ? 'gateador' : 'normal';
+      addZ(x, z, tipo, tipo === 'gateador' || rnd() < 0.08 ? 'tirado' : 'deambula', { dia, suelto: true }); k++;
+    }
+  }
 
   return {
     manzanas: MANZANAS.map(m => ({ ...m, x0: wx(m.x0), x1: wx(m.x1), z0: wz(m.z0), z1: wz(m.z1) })),
@@ -502,6 +705,11 @@ export function crearBarrio(ctx) {
     zombis: Z,
     refuerzos,
     autosAlarma,
+    // v12: puntos abiertos para los acontecimientos (cruces, medio de cuadra, plaza)
+    eventos: [...BANDAS_X.flatMap(([a, b]) => BANDAS_Z.map(([c, d]) => ({ x: (wx(a) + wx(b)) / 2, z: (wz(c) + wz(d)) / 2 }))),
+      ...BANDAS_Z.flatMap(([c, d]) => [-50, -21, 13, 45].map(x => ({ x: wx(x), z: (wz(c) + wz(d)) / 2 }))),
+      ...BANDAS_X.flatMap(([a, b]) => [-45, -18, 14, 44].map(z => ({ x: (wx(a) + wx(b)) / 2, z: wz(z) }))),
+      { x: wx(-30), z: wz(5) }, { x: wx(6), z: wz(23) }, { x: wx(-28), z: wz(23) }, { x: wx(6), z: wz(5) }],
     spawn: { x: wx(SPAWN_J.x), z: wz(SPAWN_J.z), yaw: SPAWN_J.yaw },
     escape: { x: wx(ESCAPE.x), z: wz(ESCAPE.z), ry: ESCAPE.ry },
     bounds: { x0: wx(X0 + 0.5), x1: wx(X1 - 0.5), z0: wz(Z0 + 0.5), z1: wz(Z1 - 0.5) } // detrás de los ómnibus y barricadas; nunca se ve el borde
@@ -511,16 +719,12 @@ export function crearBarrio(ctx) {
 
 // altura visible del suelo en el barrio (sin interiores ni azoteas): calzada, vereda, plaza, patios
 export function sueloCalle(xw, zw) {
-  const x = xw - OX, z = zw - OZ, p = 1.15;
+  const x = ux(xw), z = uz(zw);
   // patios y playa (losa 0.05)
   if (x >= 33.25 && x <= 56.0 && z >= 18.6 && z <= 26.5) return PISO_B + 0.05;
   if (x >= -54.0 && x <= -45.0 && z >= -49.2 && z <= -46.2) return PISO_B + 0.05;
-  // veredas (anillo de 1.15 m, alto 0.07) — antes que la calzada, que es más baja
-  const veredas = CUADRAS.concat([{ x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5 }]);
-  for (const M of veredas) {
-    if (x >= M.x0 - p && x <= M.x1 + p && z >= M.z0 - p && z <= M.z1 + p &&
-        !(x >= M.x0 && x <= M.x1 && z >= M.z0 && z <= M.z1)) return PISO_B + 0.07;
-  }
+  // veredas (alto 0.07, en mundo) — antes que la calzada, que es más baja
+  for (const V of VEREDAS_W) if (xw >= V.x0 && xw <= V.x1 && zw >= V.z0 && zw <= V.z1) return PISO_B + 0.07;
   // damero de la plaza
   if (x >= -34.75 && x <= 11.4 && z >= 1.5 && z <= 26.5) return PISO_B + 0.05;
   // callejón
@@ -555,11 +759,13 @@ export function candidatosArboles() {
       const L = a1 - a0; if (L < 8) continue;
       const n = Math.floor((L - 5) / 8.5);
       for (let i = 0; i <= n; i++) {
-        const u = a0 + 2.5 + (L - 5) * (n ? i / n : 0.5), o = pos + s * 0.85, f = pos + s * 3.2;
-        const [x, z] = eje === 'z' ? [u, o] : [o, u], [fx, fz] = eje === 'z' ? [u, f] : [f, u];
+        const u = a0 + 2.5 + (L - 5) * (n ? i / n : 0.5), f = pos + s * 3.2;
+        const [fx, fz] = eje === 'z' ? [u, f] : [f, u];
         if (!enHueco(fx, fz)) continue;
-        if (x > 11 && x < 15 && z > -31 && z < 27) continue; // callejón: angosto
-        r.push([wx(x), wz(z)]);
+        const ancha = ladoAncho(eje, pos, s);
+        if (ancha < 2) continue; // callejón y bordes: angostos, sin árbol
+        const o = (eje === 'z' ? wz(pos) : wx(pos)) + s * (ancha - 0.55); // contra el cordón (v12)
+        r.push(eje === 'z' ? [wx(u), o] : [o, wz(u)]);
       }
     }
   }

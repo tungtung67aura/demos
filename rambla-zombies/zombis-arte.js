@@ -14,10 +14,14 @@ import * as THREE from 'https://esm.sh/three@0.160.0';
 // [pieza, hueso, posición, escala, rotación, color, bandera, límite] — mismo formato que DET en zombis.js.
 // Colores: 'acc1' / 'acc2' / 'piel' / 'pelo' / 'sangre' son del zombi; el resto sale de ARTE_K (se suman a horda.K).
 export const ARTE_K = { maderaA: 0x6e3f1c, parche: 0xe6dcc2, canaA: 0x2c2a26, calabaza: 0x5a3c16, plata2: 0xc8ccd2, negro2: 0x141416, lazo: 0xc01818 };
-export const ARTE_FLAGS = ['galera', 'tamborC', 'canaP', 'gorroP', 'vincha', 'boina', 'poncho', 'rodete', 'termoA', 'mate', 'delantal', 'melena', 'cresta', 'afro', 'huesoB', 'gorroL'];
+export const ARTE_FLAGS = ['toca', 'barbijo', 'galera', 'tamborC', 'canaP', 'gorroP', 'vincha', 'boina', 'poncho', 'rodete', 'termoA', 'mate', 'delantal', 'melena', 'cresta', 'afro', 'huesoB', 'gorroL'];
 const TAMB_C = [-0.15, 0.02, 0.24], TAMB_E = [1.1, 0, 0.3], TAMB_A = [-0.296, 0.434, 0.851]; // centro, giro y eje del tambor (colgado del hombro, adelante a la izquierda)
 const enEje = (k) => TAMB_C.map((c, i) => c + TAMB_A[i] * k);
 export const ARTE_DET = [
+  // v12 · gorro de cocinero (toca) y barbijo (enfermería)
+  ['cilindro', 'cabeza', [0, 0.33, -0.01], [0.28, 0.19, 0.28], [-0.06, 0, 0], 'blanco', 'toca', 'c'],
+  ['esfera', 'cabeza', [0, 0.43, -0.012], [0.33, 0.12, 0.33], [-0.06, 0, 0], 'blanco', 'toca', 'c'],
+  ['caja', 'cabeza', [0, 0.025, 0.122], [0.2, 0.1, 0.05], [0.1, 0, 0], 'acc2', 'barbijo', 'c'],
   // galera de murga: copa, ala y cinta
   ['cilindro', 'cabeza', [0, 0.37, -0.012], [0.3, 0.21, 0.3], [-0.08, 0, 0.04], 'acc1', 'galera', 'c'],
   ['cilindro', 'cabeza', [0, 0.268, -0.004], [0.46, 0.016, 0.46], [-0.08, 0, 0.04], 'acc1', 'galera', 'c'],
@@ -62,7 +66,7 @@ export const ARTE_DET = [
 ];
 
 // ---------------------------------------------------------------- atlas ------------------------------------------------------------------
-const TW = 128, COLS = 16, FILAS = 16, SV = 2; // SV: sobremuestreo vertical al pintar (la remapeo de arco interpola entre filas)
+const TW = 128, COLS = 16, FILAS = 20, SV = 2; // v12: 20 filas (gente viva y zombis por oficio) // SV: sobremuestreo vertical al pintar (la remapeo de arco interpola entre filas)
 const TILE = {}, ANCHO = {}; const PINTORES = []; let celdaLibre = 0; // id -> celda del atlas
 // tipo: 'lathe' (cápsula: u=0 adelante, se pinta en largo de arco), 'esfera' (u=0.25 adelante), 'plano' (sin corrimiento)
 // Torsos y chalecos (donde van los textos y números) usan tiles grandes de 4x2 celdas (512x256): 4 veces la resolución de antes,
@@ -275,6 +279,77 @@ cara('h_murga', (g, m) => { // maquillaje de murga: cara blanca, rombos de color
   g.fillStyle = 'rgba(30,10,10,0.6)'; g.fillRect(55, 60, 2, 20); g.fillRect(71, 60, 2, 16); // lágrimas negras
 }, false);
 cara('h_viejo', (g, m) => { g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 1; for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(48, 38 + k * 3); g.quadraticCurveTo(64, 35 + k * 3, 80, 38 + k * 3); g.stroke(); } for (const s of [-1, 1]) { g.beginPath(); g.moveTo(64 + s * 6, 70); g.quadraticCurveTo(64 + s * 12, 78, 64 + s * 9, 86); g.stroke(); } for (let i = 0; i < 10; i++) { g.fillStyle = 'rgba(90,60,30,0.3)'; g.beginPath(); g.arc(30 + rnd() * 70, 20 + rnd() * 30, 1.5 + rnd() * 2, 0, 6.3); g.fill(); } });
+// ---- v12 · gente viva: piel limpia, caras de vivos, ropa sin sangre ----
+function pielLimpia(g, m, y0 = 0, y1 = TW) { g.fillStyle = '#f2f2f2'; g.fillRect(0, y0, TW, y1 - y0); m.fillStyle = '#fff'; m.fillRect(0, y0, TW, y1 - y0); for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(90,50,40,${0.03 + rnd() * 0.04})`; g.fillRect(rnd() * TW, y0 + rnd() * (y1 - y0), 1, 1); } }
+function caraViva(id, op = {}) {
+  tile(id, 'esfera', 'cabeza', (g, m) => {
+    pielLimpia(g, m);
+    for (const x of [50, 78]) { const gr = g.createRadialGradient(x, 72, 1, x, 72, 10); gr.addColorStop(0, `rgba(210,90,80,${op.mujer ? 0.2 : 0.12})`); gr.addColorStop(1, 'rgba(210,90,80,0)'); g.fillStyle = gr; g.fillRect(x - 11, 61, 22, 22); } // cachetes
+    g.fillStyle = op.viejo ? 'rgba(150,140,130,0.8)' : 'rgba(40,26,16,0.82)'; // cejas
+    for (const s of [-1, 1]) { g.save(); g.translate(64 + s * 8.5, 49.5); g.rotate(s * (op.mujer ? -0.12 : -0.05)); g.fillRect(-5.5, -1.1, 11, op.mujer ? 1.6 : 2.4); g.restore(); }
+    g.strokeStyle = 'rgba(60,30,20,0.4)'; g.lineWidth = 1; for (const x of [56, 72]) { g.beginPath(); g.arc(x, 58.5, 5.2, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); } // párpados
+    if (op.mujer) { g.strokeStyle = 'rgba(20,10,10,0.75)'; g.lineWidth = 1.2; for (const x of [56, 72]) { g.beginPath(); g.arc(x, 58.5, 5.6, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); } }
+    const gn = g.createLinearGradient(60, 0, 68, 0); gn.addColorStop(0, 'rgba(0,0,0,0.13)'); gn.addColorStop(0.5, 'rgba(0,0,0,0)'); gn.addColorStop(1, 'rgba(0,0,0,0.13)'); g.fillStyle = gn; g.fillRect(60, 56, 8, 13); // tabique
+    g.fillStyle = 'rgba(80,30,20,0.35)'; for (const x of [61.5, 66.5]) { g.beginPath(); g.ellipse(x, 69.5, 1.4, 0.9, 0, 0, 6.3); g.fill(); } // fosas
+    g.fillStyle = op.mujer ? 'rgba(170,50,60,0.75)' : 'rgba(150,70,60,0.5)'; g.beginPath(); g.ellipse(64, 78, 7.5, 2.1, 0, 0, 6.3); g.fill(); // labios
+    g.fillStyle = 'rgba(60,20,20,0.6)'; g.fillRect(57, 77.6, 14, 0.9);
+    g.fillStyle = 'rgba(0,0,0,0.14)'; for (const x of [30, 98]) { g.beginPath(); g.ellipse(x, 62, 4, 7, 0, 0, 6.3); g.fill(); } // orejas
+    if (op.viejo) { g.strokeStyle = 'rgba(0,0,0,0.16)'; g.lineWidth = 1; for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(50, 38 + k * 3.5); g.quadraticCurveTo(64, 35 + k * 3.5, 78, 38 + k * 3.5); g.stroke(); } for (const s of [-1, 1]) { g.beginPath(); g.moveTo(64 + s * 6, 70); g.quadraticCurveTo(64 + s * 11, 77, 64 + s * 9, 84); g.stroke(); } }
+    if (op.barba) { for (let i = 0; i < 500; i++) { const a = rnd() * 3.1, r = 18 + rnd() * 6; g.fillStyle = 'rgba(30,20,15,0.12)'; g.fillRect(64 + Math.cos(a) * r * 1.2 - 0.5, 72 + Math.sin(a) * r * 0.9, 1, 1); } }
+  });
+}
+caraViva('h_vivo'); caraViva('h_viva', { mujer: true }); caraViva('h_vivoV', { viejo: true, barba: true });
+tile('j_viva', 'plano', 'mandibula', (g, m) => { pielLimpia(g, m); g.fillStyle = 'rgba(150,70,60,0.45)'; g.fillRect(20, 0, 88, 5); g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(0, 40, TW, 30); });
+tile('a_vivo', 'lathe', 'brazo', (g, m) => { pielLimpia(g, m); g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(0, 60, TW, 6); });
+tile('s_viva', 'lathe', 'manga', (g, m) => { fondo(g, m, '#ececec', true); tramaTela(g, 0.05); g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(0, 116, TW, 12); pliegues(g, 3, 0.1); });
+tile('p_viva', 'lathe', 'pierna', (g, m) => { fondo(g, m, '#e8e8e8', true); tramaTela(g, 0.05); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(63, 0, 2, TW); g.fillRect(0, 118, TW, 10); pliegues(g, 4, 0.12); grano(g, 300, 0.05); });
+tile('t_viva', 'lathe', 'torso', (g, m) => { fondo(g, m, '#ededed', true); tramaTela(g, 0.05); pliegues(g, 6, 0.1); grano(g, 500, 0.05); mugre(g, 2, 0.12); cuello(g, null, '#d0d0d0', false, 13, 12); });
+function tunica(id, mona) { // túnica blanca de escuela pública (y guardapolvo de farmacia): botones, bolsillo, tablas; los gurises con moña azul
+  tile(id, 'lathe', 'torso', (g, m) => {
+    fondo(g, m, 0xf4f4f0, false); tramaTela(g, 0.035); for (let x = 6; x < TW; x += 16) { g.fillStyle = 'rgba(0,0,0,0.05)'; g.fillRect(x, 60, 3, 68); } pliegues(g, 4, 0.07);
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(63, 14, 1.5, 114); for (let y = 24; y < 124; y += 16) { g.fillStyle = '#e0e0dc'; g.beginPath(); g.arc(60, y, 1.6, 0, 6.3); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.stroke(); }
+    g.strokeStyle = 'rgba(0,0,0,0.16)'; g.strokeRect(70, 80, 14, 12); cuello(g, m, 0xe8e8e4, true, 12, 14);
+    if (mona) { g.fillStyle = '#1a3a9a'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(64, 14); g.quadraticCurveTo(64 + s * 22, 2, 64 + s * 24, 16); g.quadraticCurveTo(64 + s * 22, 30, 64, 18); g.fill(); g.beginPath(); g.moveTo(64 + s * 2, 18); g.lineTo(64 + s * 10, 40); g.lineTo(64 + s * 4, 40); g.fill(); } g.beginPath(); g.ellipse(64, 16, 4, 5, 0, 0, 6.3); g.fill(); g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(50, 10, 6, 2); }
+    grano(g, 400, 0.04); mugre(g, 2, 0.1);
+  });
+}
+tunica('t_tunica', false); tunica('t_tunicaM', true);
+function uniformePolicia(id, sucio) {
+  tile(id, 'lathe', 'torso', (g, m) => {
+    fondo(g, m, 0x1c2a4a, false); tramaTela(g, 0.06);
+    g.fillStyle = '#0e1626'; g.fillRect(20, 20, 14, 6); g.fillRect(94, 20, 14, 6); // charreteras
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(42, 42, 16, 15); g.fillRect(70, 42, 16, 15);
+    g.fillStyle = '#d8b84a'; g.beginPath(); g.moveTo(50, 44); g.lineTo(55, 47); g.lineTo(53, 54); g.lineTo(47, 54); g.lineTo(45, 47); g.closePath(); g.fill(); // chapa
+    g.fillStyle = '#e8e8e8'; g.fillRect(16, 36, 8, 10); g.fillStyle = '#1a3a9a'; g.fillRect(16, 39, 8, 1.5); g.fillRect(16, 42, 8, 1.5); // escudo en la manga
+    numero(g, 'POLICÍA', '#e8e8e8', 46, 12);
+    for (let y = 22; y < 128; y += 16) { g.fillStyle = 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(61, y, 1.4, 0, 6.3); g.fill(); }
+    pliegues(g, 6, 0.12); cuello(g, m, 0x16223e, true, 10, 12);
+    if (sucio) { mugre(g, 6, 0.3); sangre(g, m, 3); rasgones(g, m, 2); } else mugre(g, 2, 0.1);
+  });
+}
+uniformePolicia('t_poliV', false); uniformePolicia('t_poliZ', true);
+// ---- v12 · zombis por oficio (según dónde los agarró): cocina, taller, salud, oficina ----
+tile('t_cocina', 'lathe', 'torso', (g, m) => { // chaqueta de cocinero cruzada, doble botonera
+  fondo(g, m, 0xeeece4, false); tramaTela(g, 0.04);
+  g.fillStyle = 'rgba(0,0,0,0.1)'; g.beginPath(); g.moveTo(44, 10); g.lineTo(82, 10); g.lineTo(78, 128); g.lineTo(76, 128); g.lineTo(76, 14); g.fill();
+  for (const x of [56, 74]) for (let y = 30; y < 120; y += 18) { g.fillStyle = '#1a1a1a'; g.beginPath(); g.arc(x, y, 2.2, 0, 6.3); g.fill(); }
+  cuello(g, m, 0xe0ded4, false, 13, 10); g.fillStyle = 'rgba(170,110,40,0.35)'; for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(40 + rnd() * 50, 70 + rnd() * 50, 2 + rnd() * 5, 0, 6.3); g.fill(); } // grasa y salsa
+  pliegues(g, 5, 0.1); mugre(g, 5, 0.25); sangre(g, m, 3); rasgones(g, m, 2);
+});
+tile('t_taller', 'lathe', 'torso', (g, m) => { // mameluco azul de mecánico con el parche del taller
+  fondo(g, m, 0x2a3a5a, false); tramaTela(g, 0.06);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(63, 12, 2, 116); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(40, 40, 18, 14);
+  g.fillStyle = '#e8e4d8'; g.fillRect(70, 40, 18, 9); texto(g, 'TALLER', '#a01818', 79, 44.5, 4.5);
+  for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(10,10,10,${0.25 + rnd() * 0.3})`; g.beginPath(); g.ellipse(rnd() * TW, 40 + rnd() * 88, 3 + rnd() * 9, 2 + rnd() * 5, rnd() * 3, 0, 6.3); g.fill(); } // grasa
+  pliegues(g, 6, 0.14); cuello(g, m, 0x22304a, false, 12, 10); mugre(g, 6, 0.3); sangre(g, m, 2); rasgones(g, m, 2);
+});
+tile('t_salud', 'lathe', 'torso', (g, m) => { // ambo celeste de enfermería, escote en V, bolsillo con lapiceras
+  fondo(g, m, 0x7ab4d0, false); tramaTela(g, 0.05);
+  g.strokeStyle = 'rgba(0,0,0,0.2)'; g.strokeRect(40, 46, 16, 14); g.fillStyle = '#1a1a8a'; g.fillRect(43, 41, 1.5, 8); g.fillStyle = '#c82020'; g.fillRect(47, 42, 1.5, 7);
+  g.fillStyle = '#f2f2f2'; g.fillRect(72, 44, 12, 7); g.fillStyle = '#2a2a2a'; g.fillRect(74, 46.5, 8, 1.5); // credencial
+  pliegues(g, 6, 0.12); cuello(g, m, 0x6aa0bc, true, 12, 18); mugre(g, 5, 0.25); sangre(g, m, 4); rasgones(g, m, 2);
+});
+manga('s_cocina', 0xeeece4, 0xe0ded4); manga('s_taller', 0x2a3a5a, 0x22304a); manga('s_salud', 0x7ab4d0, 0x6aa0bc); manga('s_poli', 0x1c2a4a, 0x16223e);
 // ---- brazos (piel teñida con heridas) y mandíbula ----
 tile('a_venas', 'lathe', 'brazo', (g, m) => { piel(g, m, 0, TW); for (let i = 0; i < 8; i++) { g.strokeStyle = 'rgba(40,20,70,0.35)'; let x = rnd() * TW, y = rnd() * 40; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += (rnd() - 0.5) * 8; y += 6 + rnd() * 6; g.lineTo(x, y); } g.stroke(); } herida(g, m, 70, 80, 4, 8, 0.2); });
 tile('a_mordida', 'lathe', 'brazo', (g, m) => { piel(g, m, 0, TW); herida(g, m, 64, 70, 10, 7, 0, true); sangre(g, m, 2, 0.7); });
@@ -422,6 +497,12 @@ export const ATUENDOS = {
   chofer: { torso: 't_chofer', manga: 's_chofer', cadera: 'c_navy', pierna: ['p_chofer'], rem: 0x9ec4e0, acc1: 0x1c2a4a, acc2: 0x1c2a4a, zap: 0x0e0e10, ex: (F, r) => { F.corbata = r() < 0.7; F.gorra = r() < 0.5; F.lentes = r() < 0.15; } },
   gaucho: { torso: 't_cuadros', manga: 's_cuadros', cadera: 'c_beige', pierna: ['p_bomb'], chaleco: 'ch_poncho', rem: 0x7a1a1a, acc1: [0xc01818, 0x1a3a9a, 0xe8e0c8], acc2: 0x7a1a1a, zap: 0x2a1a10, ex: (F, r) => { F.poncho = true; F.boina = true; F.bufanda = r() < 0.7; F.barba = r() < 0.6; } },
   abuela: { torso: 't_abuela', manga: 's_abuela', cadera: 'c_falda', pierna: ['p_falda'], cabeza: 'h_viejo', rem: 0x7a5a6a, acc1: 0x8a6a7a, acc2: [0x2f7a40, 0xc8c8c8, 0x8a1c1c, 0x1a3a9a], zap: [0x3a2a20, 0x1a1714], pelo: [0xc8c8c0, 0xe0e0d8, 0x9a9a90], ex: (F, r) => { F.rodete = r() < 0.8; F.termoA = true; F.mate = r() < 0.75; F.lentes = r() < 0.2; } },
+  // v12 · oficios (los fuerza el barrio según el lugar)
+  cocinero: { torso: 't_cocina', manga: 's_cocina', cadera: 'c_negro', pierna: ['p_chofer'], rem: 0xeeece4, acc1: 0xf2f2f2, acc2: 0xe8e4d8, zap: [0x1a1714, 0xe8e8e4], ex: (F, r) => { F.toca = r() < 0.75; F.delantal = r() < 0.6; } },
+  mecanico: { torso: 't_taller', manga: 's_taller', cadera: 'c_navy', pierna: ['p_chofer'], rem: 0x2a3a5a, acc1: [0x1a3a7a, 0xc83a2a, 0x2a2a2a], acc2: 0x2a2a2a, zap: 0x1a1714, ex: (F, r) => { F.gorra = r() < 0.5; F.barba = r() < 0.4; F.cinto = true; } },
+  enfermera: { torso: 't_salud', manga: 's_salud', cadera: 'c_tint', pierna: ['p_jog'], rem: 0x7ab4d0, acc1: 0x7ab4d0, acc2: [0x9ad0e0, 0xe8e8e8], zap: [0xe8e8e4, 0x3a8ab8], ex: (F, r, z) => { F.barbijo = r() < 0.55; F.rodete = r() < 0.4; if (z) z.cPant.setHex(0x7ab4d0); } },
+  policia: { torso: 't_poliZ', manga: 's_poli', cadera: 'c_navy', pierna: ['p_chofer'], rem: 0x1c2a4a, acc1: 0x1c2a4a, acc2: 0x1c2a4a, zap: 0x0e0e10, ex: (F, r) => { F.gorra = r() < 0.6; F.cinto = true; F.chaleco = r() < 0.35; } },
+  oficinista: { torso: 't_lisa', manga: 's_lisa', cadera: 'c_navy', pierna: ['p_chofer'], lisa: true, largo: true, zap: 0x0e0e10, ex: (F, r, z) => { F.corbata = true; F.lentes = r() < 0.3; F.mochila = r() < 0.2; if (z) { z.cRemera.setHex([0xe8e8e4, 0xb8d0e8, 0xe8e0d0][(r() * 3) | 0]); z.cAcc1.setHex([0x8a1c1c, 0x1c2a6a, 0x222222][(r() * 3) | 0]); } } },
   lisa: { torso: 't_lisa', manga: 's_lisa', cadera: 'c_tint', pierna: ['p_jean', 'p_jog', 'p_jog'], lisa: true, ex: (F, r) => { F.gorra = r() < 0.18; F.mochila = r() < 0.15; F.termo = r() < 0.14; F.bufanda = !F.gorra && r() < 0.15; } },
   montevideo: { torso: 't_mvd', manga: 's_lisa', cadera: 'c_jean', pierna: ['p_jean', 'p_jog'], lisa: true, ex: (F, r) => { F.gorra = r() < 0.2; F.termo = r() < 0.2; } },
   buzo: { torso: 't_buzo', manga: 's_lisa', cadera: 'c_tint', pierna: ['p_jog', 'p_jean'], lisa: true, largo: true, ex: (F, r) => { F.mochila = r() < 0.2; } },
@@ -443,6 +524,27 @@ export const PESOS_ATUENDO = {
   explosivo: { lisa: 5, montevideo: 2, buzo: 3 },          // torso teñido: el pulso naranja de la garrafa se tiene que ver
   tanque: { penarol: 26, nacional: 24, feriante: 10, chofer: 10, celeste: 6, lisa: 8, cuadros: 6, candombe: 4, gaucho: 4 }
 };
+// v12 · ropa según el lugar del barrio de Solo en MVD (sin playa: es el Cordón, no la rambla)
+const BARRIO = { penarol: 18, nacional: 16, lisa: 10, montevideo: 8, buzo: 8, cuadros: 6, oficinista: 5, chofer: 3, feriante: 3, abuela: 4, celeste: 4, cerro: 2, danubio: 2, defensor: 2, wanderers: 2, liverpool: 2, murguero: 2, candombe: 2, mecanico: 2, cocinero: 1, runner: 2 };
+export const PESOS_LUGAR = {
+  barrio: BARRIO,
+  salud: { enfermera: 40, oficinista: 6, abuela: 12, lisa: 10, buzo: 8, penarol: 6, nacional: 6 },
+  taller: { mecanico: 36, cuadros: 12, buzo: 8, penarol: 10, nacional: 10, lisa: 6 },
+  poli: { policia: 34, oficinista: 10, lisa: 8, penarol: 8, nacional: 8, buzo: 4 },
+  boliche: { cocinero: 20, feriante: 10, murguero: 8, candombe: 6, penarol: 14, nacional: 12, lisa: 8, cuadros: 8 },
+  escuela: { oficinista: 12, lisa: 10, buzo: 14, abuela: 6, penarol: 10, nacional: 10, montevideo: 6 },
+  deposito: { mecanico: 10, chofer: 14, cuadros: 12, feriante: 8, buzo: 8, penarol: 12, nacional: 12 }
+};
+// pequeñas diferencias de juego por oficio: el chaleco del policía aguanta más, el mecánico es duro, el oficinista no
+export const OFICIO = { policia: { vida: 1.35, vel: 0.92 }, mecanico: { vida: 1.15, vel: 0.96 }, oficinista: { vida: 0.88, vel: 1.06 }, enfermera: { vida: 0.95, vel: 1.04 }, cocinero: { vida: 1.08 } };
+export function atuendoLugar(lugar, tipo, r = Math.random) {
+  const P = PESOS_LUGAR[lugar]; if (!P || (tipo !== 'normal' && tipo !== 'corredor' && tipo !== 'gateador')) return null;
+  const atuendo = sortear(P, r);
+  let cuerpo = sortear(CUERPO_ATUENDO[atuendo] || PESOS_CUERPO, r);
+  if (tipo === 'corredor' && cuerpo === 'gordo') cuerpo = 'flaco';
+  if (lugar === 'escuela' && r() < 0.35) cuerpo = 'pibe';
+  return { atuendo, cuerpo };
+}
 // tipos de cuerpo: escala del esqueleto (alto) + grosor de torso, brazos y piernas. El esqueleto (hombros/caderas) no cambia de forma.
 export const CUERPOS = {
   comun: { h: 1, w: 1, torso: [1, 1, 1], miembro: 1 },
@@ -455,7 +557,7 @@ export const CUERPOS = {
 };
 const PESOS_CUERPO = { comun: 30, flaco: 16, gordo: 14, alto: 12, petiso: 10, viejo: 8, pibe: 10 };
 const CUERPO_ATUENDO = { abuela: { viejo: 70, petiso: 20, gordo: 10 }, runner: { flaco: 40, pibe: 25, alto: 25, comun: 10 }, surfer: { flaco: 35, alto: 30, pibe: 20, comun: 15 }, feriante: { gordo: 50, comun: 30, petiso: 20 }, chofer: { gordo: 45, comun: 35, viejo: 20 }, gaucho: { comun: 40, viejo: 30, flaco: 30 }, murguero: { flaco: 30, comun: 30, alto: 20, gordo: 20 } };
-const PIEL_ROT = [0x7f9a68, 0x8ea37a, 0x9aa486, 0x6f8a70, 0xa9ab90, 0x8a9a5a, 0xb0a890, 0x7a8e90, 0x9a8a9a, 0xb8b49a, 0x6a7a58, 0xa0a878, 0x8a7a6a, 0x5f7468];
+const PIEL_ROT = [0x7f9a68, 0x8ea37a, 0x9aa486, 0x6f8a70, 0xa9ab90, 0x8a9a5a, 0xb0a890, 0x7a8e90, 0x9a8a9a, 0xb8b49a, 0x6a7a58, 0xa0a878, 0x8a7a6a, 0x5f7468, /* v12: pieles oscuras podridas */ 0x5a5a44, 0x4e5240, 0x6a5a48, 0x584a40];
 const PELO = [0x1a1410, 0x2a1a10, 0x3a2a18, 0x1a1a1a, 0x5a3a20, 0x8a8a80];
 const REMERA_LISA = [0x8a2e2e, 0x2e4a80, 0x6a6a4a, 0x9a7a50, 0x3a6a4a, 0x7a3a7a, 0xa8a8a8, 0x7ab8e8, 0xd8b040, 0xd0d0c8, 0x4a4a4a, 0xc85a28, 0x1a1a1e, 0x2a5a8a];
 const PANT_LISO = [0x26304a, 0x4a3a24, 0x2e2e2e, 0x34507a, 0x5a5040, 0x1a1a1e, 0x4a4a50];
@@ -542,3 +644,38 @@ export function vestirZombi(z, tipo, op = {}) {
 }
 // lista de atuendos y tiles (para la preview y para quien diseñe jefes o eventos)
 export const ARTE_INFO = { atuendos: Object.keys(ATUENDOS), cuerpos: Object.keys(CUERPOS), tiles: TILE };
+
+// v12 · Vestir a un vivo (la gente del barrio): mismo esqueleto que los zombis, pero piel sana, ojos de persona, cara limpia,
+// ropa sin sangre ni jirones y sin heridas. L: { piel, pelo, remera, pant, cuerpo, mujer, viejo, bigote, barba, gorra, delantal,
+// chaleco, termo, rodete, melena, lentes, bufanda, tunica, mona, policia, buzo, overol, nac }. esc: escala (gurises < 1)
+export function vestirHumano(z, L, esc = 1) {
+  const r = () => 0.5;
+  vestirZombi(z, 'normal', { atuendo: 'lisa', cuerpo: L.cuerpo || 'comun', r });
+  const a = z.arte, F = z.f;
+  for (const k in F) F[k] = false;
+  a.cabeza = T_(L.viejo ? 'h_vivoV' : L.mujer ? 'h_viva' : 'h_vivo'); a.mandibula = T_('j_viva'); a.brazo = T_('a_vivo');
+  a.torso = T_(L.policia ? 't_poliV' : L.tunica ? (L.mona ? 't_tunicaM' : 't_tunica') : L.buzo ? 't_buzo' : 't_viva');
+  a.manga = T_(L.policia ? 's_poli' : 's_viva'); a.pierna = T_('p_viva'); a.cadera = T_('c_tint'); a.chaleco = 0;
+  for (const k of CON_TILE) a[k + 'W'] = ANCHO_DE[a[k]] || 0;
+  a.semilla = 0.13;
+  z.cPiel.setHex(L.piel); z.cRemera.setHex(L.remera); z.cRasgon.copy(z.cRemera); z.cPant.setHex(L.pant); z.cPelo.setHex(L.pelo);
+  z.cZapato.setHex(L.zap || 0x1a1714); z.cOjo.setHex(0x2a1e16); z.cOjoBrillo.setRGB(0, 0, 0); z.cBoca.setHex(0x5a2a26); z.cSangre.setHex(0x7a1010);
+  // nada roto: jirones y manchas fuera (la herida de Marta la prende el juego con la mancha)
+  for (const j of z.jirones) j.scale.set(1, 0.001, 1); z.manchas[0].scale.setScalar(0.001); z.manchas[1].scale.setScalar(0.001);
+  z.encorva = 0; z.ladeo = 0; z.postura = 0;
+  // pelo y accesorios
+  z.pelo.scale.setScalar(L.gorra || L.pelado ? 0.001 : 1);
+  F.barba = !!(L.bigote || L.barba); F.lentes = !!L.lentes; F.rodete = !!L.rodete; F.melena = !!L.melena; F.termo = !!L.termo;
+  if (L.gorra) { F.gorra = true; z.cAcc1.setHex(L.gorra); }
+  if (L.bufanda) { F.bufanda = true; z.cAcc1.setHex(L.bufanda); }
+  if (L.delantal) { F.delantal = true; z.cAcc2.setHex(L.delantal); }
+  if (L.chaleco) { F.chaleco = true; z.cAcc2.setHex(L.chaleco); }
+  if (L.termo) z.cAcc2.setHex(0x2a5a3a);
+  if (L.policia) F.cinto = true;
+  if (L.nac) { F.nac = true; z.cRemera.setHex(0xe6e6ea); z.cAcc1.setHex(0x1a3a9a); }
+  // mangas largas para guardapolvos, uniformes y buzos
+  if (L.tunica || L.policia || L.buzo || L.overol) for (let j = 0; j < 2; j++) z.mangas[j].scale.y = 2.4;
+  if (esc !== 1) { z.g.scale.multiplyScalar(esc); z.esc *= esc; z.cab.scale.multiplyScalar(1 + (1 - esc) * 0.9); }
+  z.vivo = true; z.humano = true;
+  return a;
+}

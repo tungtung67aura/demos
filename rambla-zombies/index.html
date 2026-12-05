@@ -49,7 +49,7 @@
     <div id="blindaje" class="barra"><svg><use href="#i-escudo"/></svg><div class="fondo"><div id="blindaje-rel"></div></div></div>
     <div id="vida" class="barra"><svg><use href="#i-corazon"/></svg><div class="fondo"><div id="vida-dano"></div><div id="vida-rel"></div></div><span id="vida-txt">100</span></div>
   </div>
-  <div id="arma-info"><div id="arma-nombre">Pistola</div><div id="balas"><span id="cargador">12</span><small id="reserva">/ ∞</small></div><div id="recarga-barra"><i></i></div><div id="lanz"></div></div>
+  <div id="arma-info"><img id="arma-icono" alt=""><div id="arma-nombre">Pistola</div><div id="balas"><span id="cargador">12</span><small id="reserva">/ ∞</small></div><div id="recarga-barra"><i></i></div><div id="lanz"></div></div>
   <div id="mira" class="fuego"><i></i><i></i><i></i><i></i><b></b></div>
   <div id="hitmark"><i></i><i></i><i></i><i></i></div>
   <div id="indicadores"></div>
@@ -193,6 +193,7 @@
   <div id="pausa-info"></div>
   <div class="menu">
     <button id="b-seguir" class="pri">Seguir</button>
+    <button id="b-arsenal" class="sec">🎒 Arsenal (I)</button>
     <button id="b-ajustes2" class="sec">Ajustes</button>
     <button id="b-como2" class="sec">Cómo se juega</button>
     <button id="b-controles2" class="sec">Controles</button>
@@ -200,6 +201,19 @@
     <button id="b-salir" class="sec">Abandonar</button>
   </div>
   <div id="pausa-mando" class="ayuda-mando"></div>
+</div>
+
+<div id="arsenal" class="pantalla oculto">
+  <div id="ars-giro" aria-hidden="true"></div>
+  <div class="ars-caja">
+    <div class="ars-cab"><h2>Arsenal</h2><span id="ars-cuenta" class="nota"></span></div>
+    <div id="ars-lista"></div>
+  </div>
+  <div class="ars-ficha">
+    <small id="ars-cat"></small><h3 id="ars-nom"></h3><p id="ars-desc"></p>
+    <div id="ars-mun"></div><div id="ars-stats" class="barras"></div>
+    <div class="menu fila"><button id="b-ars-equipar" class="pri">Equipar</button><button id="b-ars-insp" class="sec">Inspeccionar</button><button id="b-ars-volver" class="sec" data-volver>Volver</button></div>
+  </div>
 </div>
 
 <div id="tienda" class="pantalla panel oculto">
@@ -228,6 +242,15 @@
   <p id="tq-plata" class="nota"></p>
   <div id="tq-ofertas" class="menu"></div>
   <div class="menu"><button id="b-tq-volver" class="pri" data-volver>Seguir caminando</button></div>
+</div>
+
+<div id="dialogo" class="pantalla oculto">
+  <div class="dlg-caja">
+    <div class="dlg-cab"><b id="dlg-nom"></b><span id="dlg-tit"></span><span id="dlg-plata"></span></div>
+    <p id="dlg-linea"></p>
+    <div id="dlg-ops"></div>
+    <button id="b-dlg-chau" class="dlg-x" aria-label="Cerrar">✕</button>
+  </div>
 </div>
 
 <div id="notas" class="pantalla panel oculto">

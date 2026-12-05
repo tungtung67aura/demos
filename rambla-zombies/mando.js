@@ -67,6 +67,7 @@ export function crearMando(G) {
     G.atras && G.atras(c.id);
   }
   // ---- cada cuadro
+  let yT = 0;
   function poll(dt) {
     const gp = lista(); if (!gp) { if (activo) { G.mover(0, 0); G.fuego(false); G.apuntar(false); } return; }
     if (!conectado) { conectado = true; marcarTipo(gp); }
@@ -77,14 +78,22 @@ export function crearMando(G) {
     const ap = i => ahora[i] && !prev[i];
     if (activo) {
       if (G.enDialogo && G.enDialogo()) { if (ap(BT.A) || ap(BT.X) || ap(BT.RT)) G.dialogoSeguir(); if (ap(BT.START) || ap(BT.B)) G.dialogoSaltar(); }
+      else if (G.enJuego() && G.rueda && (G.rueda.abierta() || (ahora[BT.Y] && (yT += dt) > 0.22))) { // v12: mantener Y = rueda de armas
+        if (!G.rueda.abierta()) G.rueda.abrir();
+        G.mover(lx, ly, false); G.fuego(false); G.apuntar(false); G.mirar(0, 0, 0);
+        G.rueda.stick(ax[2] || 0, ax[3] || 0);
+        if (ap(BT.LB) || ap(BT.RB)) G.rueda.ciclar(ap(BT.RB) ? 1 : -1);
+        if (ap(BT.B)) { G.rueda.cerrar(false); yT = -99; }
+        else if (!ahora[BT.Y]) { G.rueda.cerrar(true); yT = 0; }
+      }
       else if (G.enJuego()) {
-        quitarFoco();
+        quitarFoco(); if (!ahora[BT.Y]) { if (prev[BT.Y] && yT >= 0 && yT <= 0.22) G.cambiar(1); yT = 0; }
         G.mover(lx, ly, ahora[BT.LS]);
         // mirar: curva de respuesta (precisión cerca del centro) + aceleración sostenida al fondo
         if (rm > 0) { empuje = rm > 0.94 ? Math.min(1, empuje + dt * 2.2) : Math.max(0, empuje - dt * 4); const v = Math.pow(rm, 2.2) * (2.8 + empuje * 1.7); G.mirar(rx / rm * v * dt, ry / rm * v * dt, rm); }
         else { empuje = 0; G.mirar(0, 0, 0); }
         G.fuego(ahora[BT.RT]); G.apuntar(ahora[BT.LT]);
-        if (ap(BT.X)) G.recargar(); if (ap(BT.Y) || ap(BT.DER)) G.cambiar(1); if (ap(BT.ABA)) G.valla ? G.valla() : G.cambiar(1); if (ap(BT.IZQ)) G.cambiar(-1); if (ap(BT.LB)) G.lanzar && G.lanzar(); if (ap(BT.ARR)) G.cambiarLanz && G.cambiarLanz(); /* v9.1: LB lanza, cruceta arriba cambia el lanzable */
+        if (ap(BT.X)) G.recargar(); if (ap(BT.DER) || (ap(BT.Y) && !G.rueda)) G.cambiar(1); if (ap(BT.ABA)) G.valla ? G.valla() : G.cambiar(1); if (ap(BT.IZQ)) G.cambiar(-1); if (ap(BT.LB)) G.lanzar && G.lanzar(); if (ap(BT.ARR)) G.cambiarLanz && G.cambiarLanz(); /* v9.1: LB lanza, cruceta arriba cambia el lanzable */
         if (ap(BT.RB)) G.golpe(); if (ap(BT.B)) G.alternarMelee(); if (ap(BT.A)) G.interactuar(); if (ap(BT.START) || ap(BT.SEL)) G.pausa();
       } else if (G.enMenu()) {
         let dir = ''; if (ahora[BT.ARR] || ly < -0.6) dir = 'arr'; else if (ahora[BT.ABA] || ly > 0.6) dir = 'aba'; else if (ahora[BT.IZQ] || lx < -0.6) dir = 'izq'; else if (ahora[BT.DER] || lx > 0.6) dir = 'der';
