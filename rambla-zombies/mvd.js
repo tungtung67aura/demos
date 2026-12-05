@@ -2,7 +2,7 @@
 // amueblados, comerciantes, misiones y el furgón del Flaco en el portón norte.
 // Una malla de calle + una por manzana (culling) + una por interior (se apaga de lejos).
 import * as THREE from 'https://esm.sh/three@0.160.0';
-import { amueblar, crearCalle, COMERCIANTES, MISIONES } from './mvd2.js';
+import { amueblar, crearCalle, COMERCIANTES, MISIONES, piezasMueble } from './mvd2.js';
 import { crearRefugio, PUESTOS } from './refugio.js';
 import { acabar } from './acabados.js';
 import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
@@ -57,7 +57,7 @@ export const PIEZAS = { llave: 'la llave del furgón', nafta: 'el bidón de naft
 const _v = new THREE.Vector3();
 function marco(L) { return marcoXZ(L.x, L.z, L.ry, PISO); }
 function pint(g, hex, k = 1) { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex).multiplyScalar(k), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; }
-function unir(gs) {
+export function unir(gs) {
   if (!gs.length) return new THREE.BufferGeometry();
   let n = 0; for (const g of gs) n += g.attributes.position.count;
   const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0;
@@ -210,6 +210,7 @@ export function crearMVD(scene) {
   SECRETOS.forEach(([id, donde, x, z], q) => { const p = lugar(donde, x, z); cosas.push({ id: 's' + id, tipo: 'secreto', s: id, n: q, p, L: LOCALES.find(l => l.id === donde && Math.abs(x) < l.w / 2 && Math.abs(z) < l.p / 2), y: (donde.startsWith('@') ? PISO + 0.8 : PISO) + 0.3, abierto: false }); });
   for (const c of cosas) if ((c.tipo === 'nota' || c.tipo === 'secreto') && !c.L) { const yp = pisoBarrio(c.p.x, c.p.z, barrio.pisos, barrio.rampas, PISO, 99); c.yPiso = yp; if (yp > PISO + 1) c.y += yp - PISO; }
   const bote = { id: 'bote', tipo: 'bote', p: new THREE.Vector3(barrio.escape.x, 0, barrio.escape.z - 3.2), y: PISO + 1.4, abierto: false }; cosas.push(bote);
+  cosas.push({ id: 'pasajeA', tipo: 'pasaje', dest: 'B', p: new THREE.Vector3(barrio.pasaje.x, 0, barrio.pasaje.z), y: PISO + 1.6, abierto: false }); // v14: al Puerto
   for (const C of comerciantes) cosas.push({ id: 'm' + C.id, tipo: 'npc', npc: C, p: C.p, y: PISO + 1.9, abierto: false });
   for (const Q of MISIONES) { const [donde, x, z] = Q.donde; const p = lugar(donde, x, z); const L = donde.startsWith('@') ? null : LOCALES.find(l => l.id === donde);
     cosas.push({ id: Q.id, tipo: 'mision', m: Q, L, p, y: PISO + 0.2, abierto: false, visible: false }); }
@@ -254,8 +255,8 @@ export function crearMVD(scene) {
   // marcas
   const nM = 104, gM = new THREE.BufferGeometry(), pM = new Float32Array(nM * 3), cM = new Float32Array(nM * 3);
   gM.setAttribute('position', new THREE.BufferAttribute(pM, 3)); gM.setAttribute('color', new THREE.BufferAttribute(cM, 3));
-  const marcas = new THREE.Points(gM, new THREE.PointsMaterial({ size: 0.35, vertexColors: true, depthWrite: false, transparent: true, opacity: 0.9 })); mvdG.add(marcas);
-  const papel = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), new THREE.MeshBasicMaterial({ color: 0xf2ead8 }), 24);
+  const matMarcas = new THREE.PointsMaterial({ size: 0.35, vertexColors: true, depthWrite: false, transparent: true, opacity: 0.9 }), marcas = new THREE.Points(gM, matMarcas); mvdG.add(marcas);
+  const geoPapel = new THREE.BoxGeometry(0.22, 0.04, 0.3), matPapel = new THREE.MeshBasicMaterial({ color: 0xf2ead8 }), papel = new THREE.InstancedMesh(geoPapel, matPapel, 24);
   papel.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mvdG.add(papel);
   const _im = new THREE.Matrix4();
   function refrescar(t = 0) {
@@ -280,6 +281,9 @@ export function crearMVD(scene) {
 
   const B = barrio.bounds;
   const api = {
+    mats: { matV, matI, matLuz, matCono, matHalo, cartelMat, matMarcas, geoPapel, matPapel }, piezas: piezasMueble,
+    // v14: al cruzar al Puerto el barrio suelta sus buffers de la GPU (se vuelven a subir solos al volver)
+    liberarGPU() { mvdG.traverse(o => { if (o.geometry && o.geometry !== geoPapel) o.geometry.dispose(); }); }, // v14: el Puerto usa los mismos materiales (mismos programas, sin compilar nada nuevo)
     colisiones: col, cosas, refugio, apagon(on) { for (const m of luces13) m.visible = !on; }, locales: LOCALES, bote, comerciantes, puertas, barrio, aMundo: (x, z) => new THREE.Vector3(wx(x), 0, wz(z)), aLocal: (id, x, z) => { const L = LOCALES.find(l => l.id === id); return L ? { p: aW(L.M, x, z), L } : null; },
     spawn: barrio.spawn, zombis: barrio.zombis, refuerzos: barrio.refuerzos,
     pisoEn(x, z, cy) { return pisoBarrio(x, z, barrio.pisos, barrio.rampas, PISO, cy); },

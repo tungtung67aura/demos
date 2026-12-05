@@ -129,6 +129,24 @@ export const sonido = {
       s.connect(f).connect(g).connect(sfx); s.start(); lfo.start(); lf2.start(); this._v = [s, lfo, lf2, g]; }
     else if (!on && this._v) { for (const n of this._v.slice(0, 3)) try { n.stop(); } catch (e) { } this._v = null; }
   },
+  // v14 · la Yumbo: un motor de dos tiempos (dos osciladores + filtro) que sigue las vueltas; el choque y el arranque
+  motor(on, rpm = 0, carga = 0) {
+    if (!ctx) return;
+    if (on && !this._m) {
+      const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain(), w = ctx.createWaveShaper();
+      o1.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.Q.value = 3; g.gain.value = 0.0001;
+      const c = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; c[i] = Math.tanh(x * 2.2); } w.curve = c;
+      const g2 = ctx.createGain(); g2.gain.value = 0.5; o1.connect(w); o2.connect(g2).connect(w); w.connect(f).connect(g).connect(sfx); o1.start(); o2.start(); this._m = { o1, o2, f, g };
+    }
+    if (!this._m) return;
+    const t = ctx.currentTime, M = this._m;
+    if (!on) { M.g.gain.setTargetAtTime(0.0001, t, 0.08); const m = M; this._m = null; setTimeout(() => { try { m.o1.stop(); m.o2.stop(); } catch (e) { } }, 400); return; }
+    const fr = 34 + rpm * 120; M.o1.frequency.setTargetAtTime(fr, t, 0.05); M.o2.frequency.setTargetAtTime(fr * 0.5 + 1.3, t, 0.05);
+    M.f.frequency.setTargetAtTime(380 + rpm * 1400 + carga * 600, t, 0.06); M.g.gain.setTargetAtTime(0.035 + carga * 0.05 + rpm * 0.03, t, 0.06);
+  },
+  arranque() { for (let i = 0; i < 3; i++) { tono({ f: 45 + i * 12, f2: 70 + i * 20, dur: 0.12, vol: 0.18, tipo: 'sawtooth', delay: i * 0.13 }); ruido({ dur: 0.1, f: 500, vol: 0.12, delay: i * 0.13 }); } },
+  choqueMoto(k = 1) { ruido({ dur: 0.35, f: 2400, f2: 200, vol: 0.5 * k, q: 0.6 }); tono({ f: 90, f2: 40, dur: 0.3, vol: 0.4 * k, tipo: 'sine' }); ruido({ dur: 0.5, f: 5200, tipo: 'highpass', vol: 0.12 * k, delay: 0.05 }); },
+  bocina() { tono({ f: 410, dur: 0.35, vol: 0.12, tipo: 'square' }); tono({ f: 520, dur: 0.35, vol: 0.09, tipo: 'square' }); },
   noche() { [110, 92, 73].forEach((f, i) => tono({ f, dur: 0.7, vol: 0.16, tipo: 'sine', delay: i * 0.18 })); ruido({ dur: 0.5, f: 180, vol: 0.18, delay: 0.05 }); },
   amanecer() { [330, 392, 523].forEach((f, i) => tono({ f, dur: 0.45, vol: 0.12, tipo: 'sine', delay: i * 0.14 })); },
   explosion() {

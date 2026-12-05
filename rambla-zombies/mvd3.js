@@ -404,7 +404,7 @@ export function crearBarrio(ctx) {
   // H (x = ±borde) y V (z = ±borde). El portón norte (x = -4) lo tapa el furgón.
   bus(X0 + 1.4, -34, 0.08, '121'); bus(X0 + 1.4, 30, -0.1, '64');
   barricada(X0 + 0.9, -2, Math.PI / 2, 12.2); escombro(X0 + 2.6, -3.4, 2.4); auto(X0 + 3.6, 0.2, 1.2, 0x5a5a5a, 1);
-  bus(X1 - 1.4, -2, 0.12, '185'); bus(X1 - 1.4, 30, -0.06, '21');
+  bus(X1 - 7.2, -4.35, Math.PI / 2 + 0.05, '185'); bus(X1 - 1.4, 30, -0.06, '21'); // v14: el 185 quedó estacionado de costado y dejó libre el pasaje al Puerto
   contenedor(X1 - 1.6, -34, 0, 0x8a3a2a); barricada(X1 - 3.4, -36.6, Math.PI / 2, 2.4); barricada(X1 - 3.4, -31.4, Math.PI / 2, 2.4);
   bus(-38, Z0 + 1.4, Math.PI / 2 + 0.06, '185'); bus(-4, Z0 + 1.4, Math.PI / 2 - 0.05, '121'); bus(30, Z0 + 1.4, Math.PI / 2, '21');
   bus(-38, Z1 - 1.4, Math.PI / 2 - 0.08, '64');
@@ -423,7 +423,24 @@ export function crearBarrio(ctx) {
     for (const q of g) geo.push(q.applyMatrix4(M));
     ctx.bloque(M, 0, 0, largo, 0.7, 1.0);
   };
-  for (const [a, b] of BANDAS_Z) for (const X of [wx(X0) - 0.5, wx(X1) + 0.5]) jersey(X, (wz(a) + wz(b)) / 2, Math.PI / 2, wz(b) - wz(a) + 0.4);
+  for (const [a, b] of BANDAS_Z) for (const X of [wx(X0) - 0.5, wx(X1) + 0.5]) { if (a === -5.5 && X > 0) continue; jersey(X, (wz(a) + wz(b)) / 2, Math.PI / 2, wz(b) - wz(a) + 0.4); }
+  // v14 · el pasaje al Puerto: New Jersey corridos, el portón de chapa abierto y un callejón con la luz del puerto al fondo
+  { const XE = wx(X1) + 0.5, za = wz(-5.5), zg0 = wz(-1.7), zg1 = wz(1.5) + 0.2;
+    jersey(XE, (za + zg0) / 2, Math.PI / 2, zg0 - za + 0.4);
+    const MP = new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(XE + 0.3, PISO_B, (zg0 + zg1) / 2), gw = zg1 - zg0, g = [];
+    for (const sd of [-1, 1]) { g.push(caja(0.22, 3.3, 0.22, sd * gw / 2, 0, 0, 0x3a3a3a));
+      const hoja = new THREE.Matrix4().makeRotationY(sd * 1.15).setPosition(sd * gw / 2, 0, 0);
+      for (let k = 0; k < 8; k++) g.push(caja(gw / 2 / 8 - 0.01, 2.6, 0.04, -sd * (gw / 2 / 8) * (k + 0.5), 0.1, 0.0, k % 2 ? 0x7a8a8a : 0x6a7a7a, 0.9).applyMatrix4(hoja));
+      g.push(caja(gw / 2, 0.08, 0.06, -sd * gw / 4, 1.3, 0, 0x4a4a4a).applyMatrix4(hoja)); }
+    g.push(caja(gw + 0.5, 0.5, 0.06, 0, 3.0, 0, 0x2a3a5a));
+    for (const q of g) geo.push(q.applyMatrix4(MP));
+    ctx.cartel('AL PUERTO · MERCADO →', '#2a3a5a', '#f2ead8', gw, 0.4, 0, 3.25, -0.05, Math.PI, MP);
+    for (const z of [zg0 - 0.2, zg1 + 0.2]) geo.push(caja(9, 4.2, 0.3, XE + 5, PISO_B, z, 0x5a524a));            // las paredes del callejón
+    geo.push(caja(9, 0.04, zg1 - zg0 + 0.6, XE + 5, PISO_B, (zg0 + zg1) / 2, 0x3a3836), caja(0.3, 4.2, zg1 - zg0 + 0.6, XE + 9.5, PISO_B, (zg0 + zg1) / 2, 0x4a4440));
+    ctx.luz.push(caja(0.5, 0.25, 0.25, XE + 6, PISO_B + 3.3, zg0 + 0.05, 0xffd890), caja(1.6, 2.2, 0.05, XE + 9.3, PISO_B + 0.6, (zg0 + zg1) / 2, 0x9ab0b8));
+    ctx.halo(XE + 6, PISO_B + 3.1, zg0 + 0.4);
+    ctx.bloque(MP, 0, 0.6, gw + 0.4, 0.4, 3.0);
+  }
   for (const [a, b] of BANDAS_X) for (const Z of [wz(Z0) - 0.5, wz(Z1) + 0.5]) jersey((wx(a) + wx(b)) / 2, Z, 0, wx(b) - wx(a) + 0.4);
   for (const [x, z] of [[46, -36.4], [-24, 31.6], [20, 28.4], [-36.4, -12], [31.8, -20]]) escombro(x, z, 1.4);
 
@@ -724,6 +741,7 @@ export function crearBarrio(ctx) {
       { x: wx(-30), z: wz(5) }, { x: wx(6), z: wz(23) }, { x: wx(-28), z: wz(23) }, { x: wx(6), z: wz(5) }],
     spawn: { x: wx(SPAWN_J.x), z: wz(SPAWN_J.z), yaw: SPAWN_J.yaw },
     escape: { x: wx(ESCAPE.x), z: wz(ESCAPE.z), ry: ESCAPE.ry },
+    pasaje: { x: wx(X1) - 1.6, z: (wz(-1.7) + wz(1.5)) / 2 }, // v14: al Puerto
     bounds: { x0: wx(X0 + 0.5), x1: wx(X1 - 0.5), z0: wz(Z0 + 0.5), z1: wz(Z1 - 0.5) } // detrás de los ómnibus y barricadas; nunca se ve el borde
   };
 }

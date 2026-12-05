@@ -1,6 +1,6 @@
 // Service worker: guarda el juego y three.js para jugar sin conexión.
-const VERSION = 'rz-v13';
-const ARCHIVOS = ['./', 'index.html', 'style.css', 'game.js', 'world.js', 'props.js', 'zombis.js', 'armas.js', 'audio.js', 'efectos.js', 'datos.js', 'fisica.js', 'sangre.js', 'infinito.js', 'clima.js', 'mapas.js', 'zonas.js', 'autos.js', 'texturas.js', 'ambiente.js', 'jefes.js', 'barrio.js', 'zombis-arte.js', 'armas-modelos.js', 'mando.js', 'historia.js', 'mvd.js', 'mvd2.js', 'mvd3.js', 'armas-v12.js', 'vista12.js', 'rueda.js', 'iconos.js', 'gente.js', 'dialogos.js', 'acabados.js', 'refugio.js', 'v13.js',
+const VERSION = 'rz-v14';
+const ARCHIVOS = ['./', 'index.html', 'puerto.js', 'moto.js', 'olivia.js', 'style.css', 'game.js', 'world.js', 'props.js', 'zombis.js', 'armas.js', 'audio.js', 'efectos.js', 'datos.js', 'fisica.js', 'sangre.js', 'infinito.js', 'clima.js', 'mapas.js', 'zonas.js', 'autos.js', 'texturas.js', 'ambiente.js', 'jefes.js', 'barrio.js', 'zombis-arte.js', 'armas-modelos.js', 'mando.js', 'historia.js', 'mvd.js', 'mvd2.js', 'mvd3.js', 'armas-v12.js', 'vista12.js', 'rueda.js', 'iconos.js', 'gente.js', 'dialogos.js', 'acabados.js', 'refugio.js', 'v13.js',
   'manifest.webmanifest', 'iconos/icono-192.png', 'iconos/icono-512.png', 'iconos/apple-touch-icon.png', 'iconos/icono-maskable-512.png',
   'fuentes/butcherman.woff2', 'fuentes/bangers.woff2', 'fuentes/barlow-medium.woff2', 'fuentes/barlow-bold.woff2'];
 self.addEventListener('install', e => {

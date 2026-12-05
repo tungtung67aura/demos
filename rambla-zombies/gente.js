@@ -44,7 +44,16 @@ export const GENTE = [
     look: { piel: 0xb07850, pelo: 0x1a1410, remera: 0x3a3a3a, pant: 0x26304a, cuerpo: 'flaco', gorra: 0x161616, buzo: true, barba: true } },
   // el boliche: el dueño, afuera de su propio boliche con una botella, porque adentro quedó encerrado su cuñado convertido (dilema)
   { id: 'hacha', nombre: 'El Hacha', titulo: 'dueño del boliche', rol: 'dilema', pose: 'botella', donde: { b: [-51.9, -36.75], ry: 0.2 }, prop: 'botella',
-    look: { piel: 0xc08a64, pelo: 0x2a2420, remera: 0x8a1c1c, pant: 0x22222a, cuerpo: 'gordo', barba: true, delantal: 0x1c1c1c } }
+    look: { piel: 0xc08a64, pelo: 0x2a2420, remera: 0x8a1c1c, pant: 0x22222a, cuerpo: 'gordo', barba: true, delantal: 0x1c1c1c } },
+  // v14 · la gente del Puerto: el bar del Gallego (vende con plata), Doña Rosa y su nieto Facundo, y el Tano Ferreyra, patrón de la lancha
+  { id: 'gallego', nombre: 'Manolo', titulo: 'el Gallego del bar', rol: 'comerciante', pose: 'parado', donde: { barrio: 'B', local: 'gallego', x: -0.35, z: 2.0, ry: 0.35 },
+    look: { piel: 0xe0b090, pelo: 0x8a8a84, remera: 0xf2f2ee, pant: 0x1c1c22, cuerpo: 'gordo', viejo: true, bigote: true, delantal: 0x1a3a26 } },
+  { id: 'rosa', nombre: 'Doña Rosa', titulo: 'la de la pescadería', rol: 'mision', pose: 'parado', donde: { barrio: 'B', local: 'pescaderia', x: -0.2, z: 1.55, ry: -0.2 },
+    look: { piel: 0xd8a888, pelo: 0xcfcfcf, remera: 0x2a6aa8, pant: 0x2a2a3a, cuerpo: 'viejo', mujer: true, viejo: true, rodete: true, delantal: 0xeef4f4 } },
+  { id: 'facundo', nombre: 'Facundo', titulo: 'estibador, mordido', rol: 'dilema', pose: 'herida', donde: { barrio: 'B', b: [27.95, 10.4], ry: Math.PI / 2 },
+    look: { piel: 0xc8946a, pelo: 0x1a1410, remera: 0x3a4a5a, pant: 0x2a3a5a, cuerpo: 'flaco', chaleco: 0xe8a020, gorra: 0xe8d020 } },
+  { id: 'tano', nombre: 'El Tano Ferreyra', titulo: 'patrón de la OLIVIA', rol: 'informante', pose: 'apoyado', donde: { barrio: 'B', b: [-43.6, 57.2], y: 0.29, ry: Math.PI },
+    look: { piel: 0xb07a52, pelo: 0xe8e8e8, remera: 0x1c2a4a, pant: 0x2a2a2a, cuerpo: 'alto', viejo: true, barba: true, gorra: 0x1c2a4a, buzo: true } }
 ];
 
 // ------------------------------------------------------------------ poses ------------------------------------------------------------------
@@ -166,7 +175,7 @@ export function crearGente(opts) {
       for (const n of lista) {
         if (!n.visible) { if (n.prop) n.prop.visible = false; continue; }
         const dx = jx - n.p.x, dz = jz - n.p.z, d2 = dx * dx + dz * dz;
-        if (d2 > (n.def.donde.local ? 24 : 44) ** 2) { if (n.prop) n.prop.visible = false; continue; } // lejos: ni se anima ni se dibuja (tampoco el arma o la botella)
+        if (!n.siempre && d2 > (n.def.donde.local ? 24 : 44) ** 2) { if (n.prop) n.prop.visible = false; continue; } // lejos: ni se anima ni se dibuja (tampoco el arma o la botella)
         n.saluda = Math.max(0, n.saluda - dt); n.susto = Math.max(0, n.susto - dt); n.tiro = Math.max(0, n.tiro - dt);
         n.habla = hablando === n ? 1 : Math.max(0, n.habla - dt);
         // la primera vez que te ve de cerca, saluda (los que pueden)
@@ -188,7 +197,7 @@ export function crearGente(opts) {
       }
     },
     // partida nueva o continuada: cada uno a su lugar (el juego después aplica lo guardado)
-    reset() { for (const n of lista) { n.p.copy(n.p0); n.y = n.y0; n.yaw = n.yaw0; n.pose = n.pose0; n.def.rol = n.rol0; n.enFurgon = false; n.visto = false; n.apunta = 0; n.saluda = n.susto = n.tiro = n.habla = 0; } },
+    reset() { for (const n of lista) { n.siempre = false; n.p.copy(n.p0); n.y = n.y0; n.yaw = n.yaw0; n.pose = n.pose0; n.def.rol = n.rol0; n.enFurgon = false; n.visto = false; n.apunta = 0; n.saluda = n.susto = n.tiro = n.habla = 0; } },
     estado() { return lista.map(n => ({ id: n.id, visible: n.visible, pose: n.pose, x: +n.p.x.toFixed(2), z: +n.p.z.toFixed(2) })); }
   };
   return api;

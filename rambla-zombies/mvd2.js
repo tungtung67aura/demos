@@ -254,3 +254,5 @@ export function crearCalle(ctx) {
   }
   return out;
 }
+// v14: el Puerto amuebla sus locales con las mismas piezas
+export const piezasMueble = { productos, sangre, vidrios, papeles, silla, mesaRedonda, bandera, rayas, poner, cil };

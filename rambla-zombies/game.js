@@ -21,7 +21,10 @@ import { MOD, SINERGIAS, RAREZA, calcular, ofrecer, cantidadInf, jefeInf, vidaIn
 import { MAPAS, ORDEN_MAPAS } from './mapas.js';
 import { crearMando, glifo, tipoMando, BT } from './mando.js';
 import { crearHistoria, CAPITULOS, ARMAS_HIST_INI } from './historia.js';
-import { crearMVD, NOTAS, SECRETOS, PIEZAS, PIER_I, MVD_I0, MVD_I1, MISIONES } from './mvd.js';
+import { crearMVD, NOTAS, SECRETOS, PIEZAS, PIER_I, MVD_I0, MVD_I1, MISIONES, PISO_B, unir as unirMVD } from './mvd.js';
+import { crearMoto, pasoMoto } from './moto.js'; // v14: la Yumbo del Pocho
+import { PUESTOS_OLIVIA } from './olivia.js'; // v14: la lancha del Tano
+import { crearPuerto, NOTAS_B, LOCALES_B, aLocalB, aMundoB, lugarDeB, OZB } from './puerto.js'; // v14: el segundo barrio (se arma recién al cruzar)
 import { NOCHES, tipoNoche, RADIO_DIAS, VECINOS, RECETAS, MEJORAS_REF, BARR_HP, crearHelicoptero, crearBengala } from './v13.js'; // v13: refugio, noches, historia por días
 import { LUGARES_VECINOS } from './refugio.js';
 import { OLEADAS_TOTAL, mezcla, cantidad, JEFES, MEJORAS, precioMejora, EQUIPO, VENTAJAS, PESOS, LOGROS, cargarPerfil, guardarPerfil } from './datos.js';
@@ -54,7 +57,12 @@ const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2200);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const mundo = crearMundo(scene, CAL[AJ.calidad].olasLivianas);
-const mvd = crearMVD(scene); for (const c of mvd.colisiones) mundo.colisiones.push(c); // v10
+const mvdA = crearMVD(scene); let mvd = mvdA, mvdB = null, barrioAct = 'A'; for (const c of mvdA.colisiones) mundo.colisiones.push(c); // v10 · v14: mvd = el barrio activo (A = el barrio de siempre, B = el Puerto)
+const motoV = crearMoto(scene); // v14: la Yumbo (el estado acá arriba: lo usan reiniciar y moverJugador)
+let asadorZ = null, cine14 = null; // v14: el jefe del Mercado
+let enMoto = false, motoM = null, motoLook = 0, motoYaw0 = 0, motoRuidoT = 0, motoHumoT = 0, motoAvisoT = 0, motoRoll = 0, motoSonT = 0, hudMotoT = 0;
+const N0B = NOTAS.length; NOTAS.push(...NOTAS_B); // v14: las notas del Puerto van al final de la lista
+const barrioDe = (x, z) => z > OZB - 300 ? 'B' : 'A';
 mundo.alSonarFuegos = () => { if (estado !== 'inicio') sonido.fuegoArtificial(); };
 const ef = crearEfectos(scene);
 const clima = crearClima(scene, movil); // v9.1: eventos de oleada
@@ -226,19 +234,24 @@ const gente = crearGente({
   armaProp: id => { let m = null; try { m = modeloV12(id, false) || modeloPickup(id); } catch (e) { m = null; } if (m) m.traverse(o => { if (o.isMesh) o.frustumCulled = false; }); return m; },
   lugar(def) {
     const D = def.donde; let p, yaw;
+    if (D.barrio === 'B') { // v14: la gente del Puerto (no hace falta que el Puerto esté armado: las posiciones salen de los datos)
+      if (D.local) { const r = aLocalB(D.local, D.x, D.z); const f = new THREE.Vector3(0, 0, -1).transformDirection(r.L.M); return { x: r.p.x, z: r.p.z, y: PISO_B + 0.044, yaw: Math.atan2(f.x, f.z) + (D.ry || 0) }; }
+      p = aMundoB(D.b[0], D.b[1]); return { x: p.x, z: p.z, y: D.y !== undefined ? PISO_B + D.y : PISO_B + 0.086, yaw: D.ry || 0 };
+    }
     if (D.calle) { const C = mvd.comerciantes.find(q => q.id === D.calle); if (!C) return null; p = C.pie; yaw = C.yaw; }
-    else if (D.local) { const r = mvd.aLocal(D.local, D.x, D.z); if (!r) return null; p = r.p; const f = new THREE.Vector3(0, 0, -1).transformDirection(r.L.M); yaw = Math.atan2(f.x, f.z) + (D.ry || 0); }
-    else { p = mvd.aMundo(D.b[0], D.b[1]); yaw = D.ry || 0; }
-    return { x: p.x, z: p.z, y: mvd.sueloEn(p.x, p.z), yaw };
+    else if (D.local) { const r = mvdA.aLocal(D.local, D.x, D.z); if (!r) return null; p = r.p; const f = new THREE.Vector3(0, 0, -1).transformDirection(r.L.M); yaw = Math.atan2(f.x, f.z) + (D.ry || 0); }
+    else { p = mvdA.aMundo(D.b[0], D.b[1]); yaw = D.ry || 0; }
+    return { x: p.x, z: p.z, y: mvdA.sueloEn(p.x, p.z), yaw };
   }
 });
 for (const n of gente.lista) n.visible = false; // solo en Solo en MVD
 // los de adentro de los locales y la vereda también se pueden hablar (los comerciantes ya tienen su 'npc' en mvd.cosas)
+const genteCosasB = []; // v14: las cosas 'npc' de la gente del Puerto (entran en mvdB.cosas cuando se arma)
 for (const n of gente.lista) {
-  if (mvd.cosas.some(c => c.tipo === 'npc' && c.npc.id === n.id)) continue;
-  const d = n.def, f = 1.05, p = new THREE.Vector3(n.p.x + Math.sin(n.yaw) * f, 0, n.p.z + Math.cos(n.yaw) * f);
-  const L = d.donde.local ? mvd.locales.find(l => l.id === d.donde.local) : null;
-  mvd.cosas.push({ id: 'g' + n.id, tipo: 'npc', npc: { id: n.id, nombre: d.nombre, titulo: d.nombre + ' · ' + d.titulo, linea: '', p, centro: n.p }, p, y: mvd.sueloEn(p.x, p.z) + 1.6, L, abierto: false });
+  if (mvdA.cosas.some(c => c.tipo === 'npc' && c.npc.id === n.id)) continue;
+  const d = n.def, f = 1.05, p = new THREE.Vector3(n.p.x + Math.sin(n.yaw) * f, 0, n.p.z + Math.cos(n.yaw) * f), enB = d.donde.barrio === 'B';
+  const L = d.donde.local ? (enB ? LOCALES_B : mvdA.locales).find(l => l.id === d.donde.local) : null;
+  (enB ? genteCosasB : mvdA.cosas).push({ id: 'g' + n.id, tipo: 'npc', npc: { id: n.id, nombre: d.nombre, titulo: d.nombre + ' · ' + d.titulo, linea: '', p, centro: n.p }, p, y: (enB ? PISO_B + 0.05 : mvdA.sueloEn(p.x, p.z)) + 1.6, L, abierto: false });
 }
 const _dibZ = [];
 // v13: solo se dibuja lo que entra en cámara (más los de muy cerca, por los golpes y la sangre). Cada zombi son ~9.5 k vértices:
@@ -308,6 +321,8 @@ const setDe = a => a.set || (a.estocada ? ['estoc'] : a.engancha ? ['horiz'] : [
 
 const _vm = new THREE.Vector3();
 function reiniciar() {
+  if (enMoto) bajarMoto(true); motoV.g.visible = false; // v14
+  asadorZ = null; cine14 = null;
   for (const b of vallas) { b.vida = 0; b.g.visible = false; } vallasVivas = 0; vallasN = modoPlay ? 5 : 0;
   perro.activo = false; perro.g.visible = false; perro.bajas = 0; perro.obj = null; for (const s of marcas) s.visible = false;
   eventoOla = null; clima.set(null, J.pos); CLIMA.oscuro = 0; CLIMA.flash = 0;
@@ -481,6 +496,7 @@ function ojoJugador(o, f, r, u) {
 const sumaArma = (id, k, n = 1) => { const s = S.porArma[id] || (S.porArma[id] = { bajas: 0 }); s[k] = (s[k] || 0) + n; };
 
 function disparar() {
+  if (enMoto || cine14) return;
   const a = A(armaSel);
   if (cargador[a.id] <= 0) { if (reserva[a.id] > 0) recargar(); else { sonido.vacio(); aviso('¡Sin balas! Usá otra arma'); } cdArma = 0.25; return; }
   cargador[a.id]--; tirosN++; inspT = 0; cdArma = cadenciaDe(a); S.disparos++; oir(J.pos.x, J.pos.z, (a.id === 'rifle' ? 70 : a.id === 'escopeta' ? 55 : 45) * (a.ruido || 1) * (modoMVD && mvdRun && mvdRun.silenciador && a.id === 'pistola' ? 0.22 : 1)); // v13: silenciador de botella
@@ -553,7 +569,7 @@ function dispararProyectil(a) {
   if (garrafa) vibrar(40);
   if (cargador[a.id] === 0 && reserva[a.id] > 0) setTimeout(() => { if (armaSel === a.id && estado === 'jugando') recargar(); }, 300);
 }
-function golpear(pesado = false, frac = 1) { // cuerpo a cuerpo: arranca el swing, el impacto llega al 40% (v9: combo de 3 y golpe cargado)
+function golpear(pesado = false, frac = 1) { if (enMoto) return; // cuerpo a cuerpo: arranca el swing, el impacto llega al 40% (v9: combo de 3 y golpe cargado)
   const a = A(armaSel), cad = cadenciaDe(a);
   if (pesado) {
     golpeAct.anim = (a.pesado || PESADO_DEF).anim; golpeAct.pesado = true; golpeAct.fin = false; golpeAct.frac = frac;
@@ -568,6 +584,7 @@ function golpear(pesado = false, frac = 1) { // cuerpo a cuerpo: arranca el swin
 let interactuarFn = null; /* la historia engancha acá (E / botón de interactuar) */
 function interactuar() { if (interactuarFn) interactuarFn(); }
 function golpeRapido() { // v9: golpe rápido. Con un arma de fuego, culatazo; con una de cuerpo a cuerpo, golpe normal
+  if (enMoto) return;
   if (estado !== 'jugando' || cambioT > 0) return;
   const a = A(armaSel);
   if (a.tipo === 'cuerpo') { if (cdArma <= 0 && cargaT <= 0 && !a.continuo) golpear(); return; }
@@ -798,6 +815,7 @@ function matar(z, cab, dir, melee, arma, porExplosion, parte = cab ? 0 : 1) {
   p *= mult;
   const plata = Math.round((PESOS[z.tipo] || 10) * MODO().pesos * (cab ? 1.5 : 1) * (melee ? 1.25 : 1) * (eventoOla ? EVENTOS_OLA[eventoOla].plata : 1));
   puntos += p; pesos += plata; bajas++; S.bajasRonda = (S.bajasRonda || 0) + 1;
+  if (modoMVD && z.srcZ && mvdRun && mvdRun.muertosZ) { mvdRun.muertosZ.ids.push(z.srcZ); if (z.srcZ[0] === 'P') (P14().zm = P14().zm || []).push(z.srcZ); } // v14: los que mataste no vuelven a aparecer ese día (ni yendo y viniendo de barrio)
   if (arma) sumaArma(arma, 'bajas');
   flotante('+' + p + (mult > 1 ? ' ×' + mult : ''));
   feed(`${T.nombre}${cab ? ' (cabeza)' : ''}`, '+$' + plata);
@@ -1251,15 +1269,16 @@ function presentarJefe(tipo) {
   const I = JEFES_INFO[tipo]; if (!I) return;
   $('ji-nombre').textContent = I.nombre; $('ji-epiteto').textContent = I.epiteto; $('ji-tip').textContent = I.tip;
   const el = $('jefe-intro'); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); introT = 3.4;
-  ({ lubolo: () => sonido.tambor(1.2), tablado: () => sonido.murga(), bengala: () => sonido.pito(), cuidacoches: () => sonido.pito(), anzuelo: () => sonido.latigo(), garrafero: () => sonido.tubo() }[tipo] || (() => { }))();
+  ({ lubolo: () => sonido.tambor(1.2), tablado: () => sonido.murga(), bengala: () => sonido.pito(), cuidacoches: () => sonido.pito(), anzuelo: () => sonido.latigo(), garrafero: () => sonido.tubo(), asador: () => { sonido.fuego(); sonido.rugido(0.7); } }[tipo] || (() => { }))();
 }
 function jefeMuerto(z) {
   S.jefes++; jefe = null; $('jefe').classList.add('oculto'); jfx.tanza(null); z.enganche = 0;
   shake = 1.2; vibrar(200); sonido.rugido(z.tipo === 'cerro' ? 0.5 : 0.8);
   lenta = 1.1; // cámara lenta mientras se viene abajo; el golpe contra el piso lo pone golpeCuerpo()
   ef.explosion(_p.copy(z.g.position).setY(z.g.position.y + 1.2 * z.esc), 3);
-  const FRASE = { cuidacoches: '¡Estacionamiento libre!', cerro: '¡Se cayó el Cerro!', patovica: '¡Patovica afuera!', anzuelo: '¡Don Anzuelo, a la bolsa!', garrafero: '¡Se quedó sin gas!', bengala: '¡Se apagó la tribuna!', lubolo: '¡Terminó la llamada!', tablado: '¡Bajó el telón!' };
+  const FRASE = { cuidacoches: '¡Estacionamiento libre!', cerro: '¡Se cayó el Cerro!', patovica: '¡Patovica afuera!', anzuelo: '¡Don Anzuelo, a la bolsa!', garrafero: '¡Se quedó sin gas!', asador: '¡Se apagó la parrilla!', bengala: '¡Se apagó la tribuna!', lubolo: '¡Terminó la llamada!', tablado: '¡Bajó el telón!' };
   mensaje(FRASE[z.tipo] || '¡Jefe afuera!', '+$' + (PESOS[z.tipo] || 300) + ' para el almacén');
+  if (z.tipo === 'asador') asadorMuerto(z); // v14: la llave de la lancha
   logro(z.tipo); diario('jefe');
   if (!modoPlay) { const v = perfil.jefesVistos || (perfil.jefesVistos = []); if (!v.includes(z.tipo)) v.push(z.tipo); if (ORDEN_JEFES.every(t => v.includes(t))) logro('barrio'); }
   mundo.fuegos(4);
@@ -1283,6 +1302,8 @@ function posValida(x, z, y) {
 }
 const teclas = {}, joy = { x: 0, y: 0 };
 function moverJugador(dt) {
+  if (cine14) return; // v14: la entrada del Asador
+  if (enMoto) { moverMoto(dt); return; } // v14
   let mx = joy.x, mz = -joy.y;
   if (teclas.KeyW || teclas.ArrowUp) mz += 1; if (teclas.KeyS || teclas.ArrowDown) mz -= 1;
   if (teclas.KeyD || teclas.ArrowRight) mx += 1; if (teclas.KeyA || teclas.ArrowLeft) mx -= 1;
@@ -1845,6 +1866,7 @@ function iaJefe(z, p, dt, dist, dx, dz) {
   const k = z.vida / z.vidaMax, ocupado = z.prep > 0 || z.ataque > 0 || z.aturdido > 0;
   z.t1 -= dt;
   switch (z.tipo) {
+    case 'asador': return iaAsador(z, p, dt, dist, dx, dz, k, ocupado); // v14
     case 'anzuelo': {
       if (!z.fase2 && k < 0.5) { z.fase2 = true; mensaje('¡Salieron de la escollera!', 'Don Anzuelo llamó a los suyos', true); refuerzosDe(4, 'gateador'); sonido.rugido(0.7); }
       if (z.ganchoD >= 0) { // el anzuelo vuela por la línea marcada
@@ -1949,6 +1971,7 @@ function iaJefe(z, p, dt, dist, dx, dz) {
   return 1;
 }
 function ataqueJefe(z, p, dist, dx, dz) {
+  if (z.tipo === 'asador') return ataqueAsador(z, p, dist, dx, dz); // v14
   const a = z.accion;
   if (a === 'lance') { z.ganchoD = 0.6; sonido.latigo(); z.ataque = 0.4; }
   else if (a === 'tirar' || a === 'tirar3') {
@@ -2004,6 +2027,7 @@ function conoGolpe(z, ang) {
 }
 function llamarJefe(z) {
   const p = z.g.position; z.ataque = 0.5;
+  if (z.tipo === 'asador') { llamarAsador(z); return; } // v14
   if (z.llamarTipo === 'barra') {
     mensaje('¡Avalancha!', 'El Bengala llamó a la barra', true); sonido.pito(); ef.humoColor(p.x, p.y + 1, p.z, 14, 0.9, 0.75, 0.12); ef.humoColor(p.x, p.y + 1, p.z, 10, 0.08, 0.08, 0.08);
     refuerzosDe(6, 'corredor', (o, k) => { if (k % 2) { o.f.pena = true; o.cRemera.setHex(0xe0b818); o.cAcc1.setHex(0x121212); } else { o.f.nac = true; o.cRemera.setHex(0xe6e6ea); o.cAcc1.setHex(0x1a3a9a); } o.cRasgon.copy(o.cRemera).multiplyScalar(0.45); });
@@ -2186,6 +2210,7 @@ function cerrarPartida(gano) {
     (S.logrosNuevos.length ? '<br>Logros: ' + S.logrosNuevos.map(id => LOGROS.find(l => l.id === id)?.nombre).join(' · ') : '');
 }
 function finDelJuego() {
+  if (enMoto) bajarMoto(true); // v14
   if (modoContra) { sonido.muerte(); finContra(); return; }
   if (modoHist) { sonido.muerte(); vibrar([100, 50, 200]); falloHist('Te comieron, bo'); return; }
   if (modoMVD) { estado = 'fin'; disparando = false; sonido.muerte(); vibrar([100, 50, 200]); if (document.pointerLockElement) document.exitPointerLock(); $('hist-usar').classList.add('oculto'); interactuarFn = null; $('fin').classList.remove('victoria'); $('fin-titulo').textContent = 'Te comieron, bo'; $('fin-sub').innerHTML = 'Solo en MVD: volvés al último guardado (cada 15 s y al revisar algo).'; $('fin-stats').innerHTML = ''; $('fin-logros').innerHTML = `${mvdRun.piezas.length}/3 piezas · ${mvdRun.notas.length}/${NOTAS.length} notas`; $('b-otra').textContent = 'Volver al último guardado'; setTimeout(() => { mostrar('fin'); capaJuego(false); }, 1400); return; }
@@ -2597,7 +2622,7 @@ function capaJuego(si) {
   $('tactil').classList.toggle('oculto', !(si && movil));
   $('b-pausa').classList.toggle('oculto', !(si && movil));
 }
-const PANTALLAS = ['arsenal', 'dialogo', 'trueque', 'inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
+const PANTALLAS = ['arsenal', 'charla', 'trueque', 'inicio', 'armeria', 'historia', 'capitulo', 'controles', 'como', 'logros', 'pausa', 'tienda', 'fin', 'ajustes', 'infinito', 'mods', 'playground', 'mvd', 'notas'];
 function mostrar(id) { PANTALLAS.forEach(p => $(p).classList.toggle('oculto', p !== id)); }
 function ocultar(id) { $(id).classList.add('oculto'); }
 function telon(fn) { $('telon').classList.add('on'); setTimeout(() => { fn(); $('telon').classList.remove('on'); }, 340); }
@@ -3116,8 +3141,9 @@ function cuadro(ahora, sinRender) {
   const mar = mareoT > 0 ? Math.min(1, mareoT) * 0.06 : 0; /* v9.1: aturdido por el bombo */
   if (mvdEsc) animEscape(dt);
   if (mvdIntro) animIntro(dt);
+  if (enMoto && motoM) { const my = motoM.yaw, vb = Math.min(1, Math.abs(motoM.v) / 15) * 0.006; const li = -Math.sin(motoM.inc) * 1.46; camera.position.set(cx + Math.sin(my) * 0.3 + Math.cos(my) * li, cy + 1.46 * Math.cos(motoM.inc) + Math.sin(tiempo * 37) * vb, cz + Math.cos(my) * 0.3 - Math.sin(my) * li); dibujarMoto(cx, cy, cz); } soporte.visible = !enMoto; // v14: en moto, sin arma en la mano
   if (camEscV) { camera.position.copy(camEscV.pos); camera.rotation.set(camEscV.pitch, camEscV.yaw, 0); } else
-  camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 5.3) * mar * 0.5, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 3.1) * mar, camGolpeR + (Math.random() - .5) * shake * 0.03 + Math.sin(tiempo * 4.2) * mar);
+  camera.rotation.set(J.pitch + retroceso * 0.5 + camGolpeP + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 5.3) * mar * 0.5, J.yaw + camGolpeR * 0.4 + (Math.random() - .5) * shake * 0.05 + Math.sin(tiempo * 3.1) * mar, camGolpeR + motoRoll + (Math.random() - .5) * shake * 0.03 + Math.sin(tiempo * 4.2) * mar);
   luzJugador.intensity = flashT > 0 ? 40 : 3.5 + CLIMA.oscuro * 9; luzJugador.distance = 16 + CLIMA.oscuro * 6; // v9.1: en el apagón, linterna del celu
   if (clima.tipo || CLIMA.oscuro > 0) climaFrame(dt);
   if (OBJ.activo || marcasObjN) marcarAtacantes();
@@ -3506,6 +3532,7 @@ const lanzMano = new THREE.Group(); // la mano izquierda con la botella o la ris
   lanzMano.add(ris); lanzMano.visible = false; vmScene.add(lanzMano);
 }
 function lanzar() {
+  if (enMoto) return;
   if (estado !== 'jugando' || lanzT > 0 || cambioT > 0) return;
   let t = lanzSel; if (lanzN[t] <= 0) { const o = t === 'molotov' ? 'petardo' : 'molotov'; if (lanzN[o] > 0) t = o; else { aviso('No te quedan lanzables'); sonido.vacio(); return; } }
   if (!(modoPlay && cfgPlay.municion)) lanzN[t]--;
@@ -3676,8 +3703,54 @@ function guardarMVD() {
   const R = mvdRun; R.x = J.pos.x; R.z = J.pos.z; R.yaw = J.yaw; R.vida = Math.max(1, Math.round(J.vida)); R.vidaMax = J.vidaMax; R.blindaje = Math.round(J.blindaje); R.tiene = [...tiene];
   R.res = {}; for (const id of tiene) if (reserva[id] !== undefined && reserva[id] !== Infinity) R.res[id] = reserva[id];
   R.lanz = { molotov: lanzN.molotov, petardo: lanzN.petardo }; R.vallas = vallasN; R.pesos = pesos;
+  if (enMoto && motoM) { const M = motoR(); M.x = motoM.x; M.z = motoM.z; M.yaw = motoM.yaw; M.nafta = motoM.nafta; M.dano = motoM.dano; M.barrio = barrioAct; } // v14
   perfilMVD().run = R; guardarPerfil(perfil);
 }
+// v14 · dos barrios: el activo está en 'mvd'. El que no se usa suelta la GPU (el barrio) o se va entero de memoria (el Puerto)
+function restaurarCosas(lista, R) { for (const c of lista) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); } }
+function construirB() {
+  if (mvdB) return mvdB;
+  const t0 = performance.now(); mvdB = crearPuerto(scene, mvdA, unirMVD, { n0: N0B }); for (const c of genteCosasB) mvdB.cosas.push(c); mvdB.tCrear = performance.now() - t0;
+  if (mvdRun) restaurarCosas(mvdB.cosas, mvdRun); if (alArmarB) alArmarB(mvdB);
+  return mvdB;
+}
+let alArmarB = null;
+function activarBarrio(dest) {
+  if (dest === barrioAct && (dest === 'A' || mvdB)) { mvd = dest === 'B' ? mvdB : mvdA; mvd.setActivo(modoMVD); return; }
+  const col = mundo.colisiones; let w = 0; for (const c of col) if (!c.mvd) col[w++] = c; col.length = w; // fuera las del barrio que dejás
+  if (dest === 'B') { construirB(); for (const c of mvdB.colisiones) col.push(c); mvdA.setActivo(false); mvdA.liberarGPU(); mvd = mvdB; }
+  else { for (const c of mvdA.colisiones) col.push(c); if (mvdB) { mvdB.setActivo(false); mvdB.liberar(); mvdB = null; } mvd = mvdA; }
+  mvd.setActivo(modoMVD); fis.rehacer(col); barrioAct = dest; mvdLocal = null; mvdCerca = null; mvdZona = '';
+  if (modoMVD && mvdRun) motoCosa(); // v14
+}
+// cruzar de barrio: fundido a negro, se van los finados de acá, se arma el otro lado y aparecés en la otra punta del pasaje
+let mvdCruce = null;
+function cruzarBarrio(dest, conMoto) {
+  if (mvdCruce || !mvdRun || estado !== 'jugando' || mvdEsc || mvdIntro) return false;
+  const R = mvdRun;
+  if (mvdHeli) { aviso('¡El helicóptero está por bajar! Si te vas ahora, lo perdés'); return false; }
+  if (cruceBloqueado && cruceBloqueado()) return false;
+  if (mvdHorda && mvdHorda.salieron > 0) hordaAusente(R, mvdHorda); // la horda que ya estaba en la calle sigue sin vos
+  mvdCruce = { dest };
+  $('telon-txt').textContent = dest === 'B' ? 'Por los pasajes de la Ciudad Vieja, rumbo al Puerto…' : 'De vuelta por la Ciudadela, rumbo al barrio…';
+  $('telon').classList.add('on', 'cruce'); sonido.viento && sonido.viento(true);
+  setTimeout(() => {
+    try {
+      if (dlgN) cerrarDialogo(true);
+      for (let i = zombis.length - 1; i >= 0; i--) quitarZombi(i);
+      activarBarrio(dest);
+      const s = dest === 'B' ? mvdB.spawn : { x: mvdA.barrio.pasaje.x - 1.4, z: mvdA.barrio.pasaje.z, yaw: Math.PI / 2 };
+      J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.pitch = 0;
+      if (conMoto && enMoto) { const m = motoM; m.x = s.x; m.z = s.z; m.y = J.pos.y; m.yaw = s.yaw; m.v = m.vx = m.vz = 0; motoYaw0 = s.yaw; motoLook = 0; motoR().barrio = dest; motoV.g.visible = true; }
+      else if (enMoto) bajarMoto(true);
+      if (alCruzar) alCruzar(dest, s, conMoto);
+      R.barrio = dest; colocarZombisMVD(R); simGente(0, nocheDe(R.t)); guardarMVD();
+    } catch (e) { console.error(e); }
+    setTimeout(() => { $('telon').classList.remove('on', 'cruce'); mvdCruce = null; mensaje(dest === 'B' ? 'El Puerto' : 'El barrio', dest === 'B' ? 'Rambla 25 de Agosto · Mercado del Puerto' : 'Volviste por el pasaje de la calle del medio', false, 2.2); }, 300);
+  }, 420);
+  return true;
+}
+let alCruzar = null, cruceBloqueado = null;
 function jugarMVD(continuar) {
   const P = perfilMVD(); mvdRun = continuar && P.run ? P.run : runNuevo(); if (!continuar) { P.run = mvdRun; guardarPerfil(perfil); }
   modoMVD = true; modoInf = false; modoPlay = false; modoContra = false; if (modoHist) { modoHist = false; mapaHist = null; histCap = null; hist.limpiar(); }
@@ -3691,10 +3764,11 @@ function jugarMVD(continuar) {
     tiene = new Set(R.tiene); for (const id in R.res) reserva[id] = R.res[id]; lanzN.molotov = R.lanz.molotov; lanzN.petardo = R.lanz.petardo; vallasN = R.vallas; hudLanz();
     armaSel = ''; elegirArma(tiene.has('pistola') ? 'pistola' : [...tiene][0], true); armarBarra();
     if (R.pesos === undefined) Object.assign(R, { pesos: 0, eventos: {}, pistas: [] }); if (!R.misiones) R.misiones = {}; if (!R.llaves) R.llaves = []; if (R.refNoche === undefined) R.refNoche = 0; if (R.mision) { R.misiones.brian = R.mision === 'nada' ? undefined : R.mision; delete R.mision; } if (!R.ref) R.ref = refNuevo(); pesos = R.pesos; mvdEsc = null; mvdHorda = null; mvdHeli = null; heli13.g.visible = false; bengala13.g.visible = false; OBJ.activo = false; agachar(false); finNoche(); camEscV = null; mvdPlaza = null; mvdRefT = R.x === null ? 50 : 18; $('franjas').classList.remove('on');
-    for (const c of mvd.cosas) { c.abierto = R.abiertos.includes(c.id); if (c.tipo === 'mision') c.visible = R.misiones[c.m.id] === 'buscando'; if (c.id === 'alijo1') c.visible = R.eventos.plaza === 'hecho'; if (c.tipo === 'secreto') c.abierto = R.secretos.includes(c.s); if (c.tipo === 'nota') c.abierto = R.notas.includes(c.n); }
+    if (enMoto) bajarMoto(true); for (let i = zombis.length - 1; i >= 0; i--) quitarZombi(i); activarBarrio(R.barrio || 'A'); motoCosa(); J.pos.y = pisoEn(J.pos.x, J.pos.z); // v14: arranca en el barrio donde guardaste
+    restaurarCosas(mvdA.cosas, R); if (mvdB) restaurarCosas(mvdB.cosas, R);
     mvdNoche = null; mvdZona = ''; mvdLocal = null; mvdCerca = null; mvdGuardT = 0; mvdSpawnT = 0; bajas = R.bajas || 0;
     colocarZombisMVD(R); mundo.setAlba(nocheDe(R.t) ? 0 : 0.9);
-    gente.reset(); for (const n of gente.lista) { n.enRefugio = false; if (n.donde0) n.def.donde = n.donde0; } refrescarRefugio(); for (const c of mvd.cosas) if (c.tipo === 'npc' && c.id[0] === 'g') { const n = gente.get(c.npc.id); c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = n.def.donde.local ? mvd.locales.find(l => l.id === n.def.donde.local) : null; } genteT = 0; simGente(0, nocheDe(R.t));
+    gente.reset(); for (const n of gente.lista) { n.enRefugio = false; if (n.donde0) n.def.donde = n.donde0; } refrescarRefugio(); genteCargada14(R); asadorReset(); for (const c of [...mvdA.cosas, ...genteCosasB]) if (c.tipo === 'npc' && c.id[0] === 'g') { const n = gente.get(c.npc.id); c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = n.def.donde.local ? (n.def.donde.barrio === 'B' ? LOCALES_B : mvdA.locales).find(l => l.id === n.def.donde.local) : null; } genteT = 0; simGente(0, nocheDe(R.t));
     if (R.guia === undefined) R.guia = R.x === null ? 0 : 3;
     sonido.viento(true); mvdAmbT = 4; mvdObjTxt = ''; $('b-agachar').classList.remove('oculto');
     if (R.x === null && !R.introVista) empezarIntro();
@@ -3713,7 +3787,7 @@ function spawnEn(tipo, x, z, opt = {}) {
   zom.tirado = opt.modo === 'tirado'; zom.encerrado = opt.local || null; zom.caliente = opt.caliente || null; zom.fijoMVD = true;
   zom.alerta = zom.tirado || zom.encerrado ? 0 : (opt.alerta || 0); zom.velMult = zom.tirado || zom.encerrado ? 0 : 0.55;
   // v12: la ropa según el lugar (oficios del barrio) y una diferencia chica de juego por oficio
-  zom.velOficio = 1; zom.lugar = opt.lugar || null; zom.deLocal = opt.local || null;
+  zom.velOficio = 1; zom.lugar = opt.lugar || null; zom.deLocal = opt.local || null; zom.srcZ = opt._id || null;
   const at = opt.atuendo ? { atuendo: opt.atuendo, cuerpo: opt.cuerpo || 'comun' } : opt.lugar && atuendoLugar(opt.lugar, zom.tipo);
   if (at) { vestirZombi(zom, zom.tipo, at); const O = OFICIO[at.atuendo]; if (O) { zom.vida *= O.vida || 1; zom.vidaMax = zom.vida; zom.velOficio = O.vel || 1; } }
   return zom;
@@ -3739,7 +3813,7 @@ function acontecimientosMVD(R, dt, noche) {
   if (!noche && !mvdCaja && r < 0.5) {
     const id = 'ev' + (++mvdEvN), c = { id, tipo: 'cont', mueble: 'la caja de la Cruz Roja', botin: ['botiquin', 'balas', 'molotov'][Math.random() * 3 | 0], p: new THREE.Vector3(P.x, 0, P.z + 0.65), y: mvd.sueloEn(P.x, P.z) + 0.6, abierto: false };
     mvd.cosas.push(c); mvdCaja = { c }; cajaCR.position.set(P.x, mvd.sueloEn(P.x, P.z), P.z); cajaCR.rotation.y = Math.random() * 6; cajaCR.visible = true;
-    for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28, q = puntoLibre(P.x + Math.cos(a) * 3.5, P.z + Math.sin(a) * 3.5); if (q && vivosE + k < 49) spawnEn('normal', q[0], q[1], { lugar: 'barrio' }); }
+    for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28, q = puntoLibre(P.x + Math.cos(a) * 3.5, P.z + Math.sin(a) * 3.5); if (q && vivosE + k < 49) spawnEn('normal', q[0], q[1], { lugar: barrioAct === 'B' ? lugarDeB(q[0], q[1]) : 'barrio' }); }
     sonido.helicoptero ? sonido.helicoptero() : sonido.sirena(0.05); aviso('🚁 Un helicóptero tiró una caja de la Cruz Roja por ' + zona); mvd.refrescar(tiempo); return;
   }
   if (!noche || r < 0.75) {
@@ -3751,7 +3825,7 @@ function acontecimientosMVD(R, dt, noche) {
   let vivos = 0; for (const z of zombis) if (z.vivo) vivos++;
   if (vivos > 46) return;
   const D = pts[Math.random() * pts.length | 0], n = 3 + (Math.random() * 2 | 0);
-  for (let k = 0; k < n; k++) { const q = puntoLibre(P.x + (Math.random() - 0.5) * 3, P.z + (Math.random() - 0.5) * 3); if (!q) continue; const z = spawnEn(Math.random() < 0.3 ? 'corredor' : 'normal', q[0], q[1], { lugar: 'barrio' }); if (z) { z.casaX = D.x + (Math.random() - 0.5) * 4; z.casaZ = D.z + (Math.random() - 0.5) * 4; z.wT = 0; } }
+  for (let k = 0; k < n; k++) { const q = puntoLibre(P.x + (Math.random() - 0.5) * 3, P.z + (Math.random() - 0.5) * 3); if (!q) continue; const z = spawnEn(Math.random() < 0.3 ? 'corredor' : 'normal', q[0], q[1], { lugar: barrioAct === 'B' ? lugarDeB(q[0], q[1]) : 'barrio' }); if (z) { z.casaX = D.x + (Math.random() - 0.5) * 4; z.casaZ = D.z + (Math.random() - 0.5) * 4; z.wT = 0; } }
   aviso('Se oyen pasos arrastrados por ' + zona + '…');
 }
 // v12: un punto libre cerca (si cae arriba de un auto o un banco, se corre en espiral)
@@ -3763,12 +3837,15 @@ function puntoLibre(x, z) {
 function ponerZombiMVD(s) { const p = s.local ? [s.x, s.z] : puntoLibre(s.x, s.z); return p ? spawnEn(s.tipo, p[0], p[1], s) : null; }
 function colocarZombisMVD(R) {
   const dia = diasDe(R.t); mvdPend = [];
+  if (!R.muertosZ || R.muertosZ.dia !== dia) R.muertosZ = { dia, ids: [] };
+  mvd.zombis.forEach((s, i) => { s._id = barrioAct + i; });
   for (const s of mvd.zombis) {
+    if (R.muertosZ.ids.includes(s._id)) continue;
     if (s.caliente === 'plaza' && R.eventos && R.eventos.plaza === 'hecho') continue;
     if ((s.dia || 1) > dia) continue;
     ponerZombiMVD(s);
   }
-  R.diaPob = dia;
+  R.diaPob = dia; zombisB14(R); // v14: los de la pescadería, si llegó la noche
 }
 // v12: cada día nuevo llegan más (los que traen ese día), siempre fuera de la vista y sin pasar el tope
 let mvdPend = [], mvdPendT = 0;
@@ -3791,6 +3868,7 @@ function simMVD(dt) {
   if (mvdIntro) { simGente(dt, true); const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.vida = J.vidaMax; disparando = false; mvd.update(tiempo, dt, camera.position.x, camera.position.z, true); return; }
   R.t += dt;
   const zn = mvd.zona(J.pos.x, J.pos.z), noche = nocheDe(R.t);
+  if (barrioAct === 'B') simAsador14(R, dt); // v14: el jefe del Mercado
   if (noche !== mvdNoche) {
     if (mvdNoche !== null) {
       if (noche) { R.refNoche = 0; mvdRefT = 16 + Math.random() * 10; sonido.noche ? sonido.noche() : sonido.oleada(); alAnochecer(R); } // v13: cada noche tiene su carácter
@@ -3811,7 +3889,7 @@ function simMVD(dt) {
   poblarDiaMVD(R, dt);
   acontecimientosMVD(R, dt, noche);
   simSigilo(dt); simHorda(R, dt); simHeli(R, dt); // v13
-  { const b = mvd.cosas.find(q => q.id === 'bengala13'); if (b) b.visible = capMVD(R) === 3 && diasDe(R.t) >= 5 && !noche && !mvdHeli && !R.heliPerdido; }
+  { const b = mvdA.cosas.find(q => q.id === 'bengala13'); if (b) b.visible = capMVD(R) === 3 && diasDe(R.t) >= 5 && !noche && !mvdHeli && !R.heliPerdido; }
   for (const z of zombis) {
     if (!z.vivo) continue;
     const d2 = (z.g.position.x - J.pos.x) ** 2 + (z.g.position.z - J.pos.z) ** 2;
@@ -3855,10 +3933,10 @@ function simMVD(dt) {
       }
     }
   }
-  const c = mvd.cercana(J.pos.x, J.pos.z, 1.7, J.pos.y);
+  const c = enMoto ? cercaEnMoto() : mvd.cercana(J.pos.x, J.pos.z, 1.7, J.pos.y);
   if (c !== mvdCerca) {
     mvdCerca = c; const b = $('hist-usar');
-    const txtP = c ? (c.tipo === 'npc' ? 'Hablar con ' + c.npc.nombre : c.tipo === 'mision' ? 'Agarrar ' + c.m.cosa : c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : c.tipo === 'puerta' ? (c.puerta.tipo === 'rompible' ? 'Echar la puerta' : 'Abrir la puerta') : c.tipo === 'alarma' ? 'Revisar el auto' : c.tipo === 'refugio' ? (c.r === 'catre' ? 'Catre: dormir, guardar, vecinos' : c.r === 'banco' ? 'Banco de trabajo' : c.r === 'radio' ? (R.ref.radio ? 'Escuchar la radio' : 'Arreglar la radio') : c.r === 'huerta' ? (R.ref.cosecha ? 'Cosechar la huerta' : 'La huerta') : 'La barricada') : c.tipo === 'bengala' ? '🔥 Prender la bengala' : R.piezas.length >= 3 ? 'Subir al furgón' : 'Furgón del Flaco (te faltan piezas)') : '';
+    const txtP = c ? (c.tipo === 'bajar' ? '🏍 Bajarte de la Yumbo' : c.tipo === 'moto' ? textoMoto() : c.tipo === 'lancha' ? '🚤 La OLIVIA del Tano' : c.tipo === 'pasaje' && enMoto ? (c.dest === 'B' ? '🏍 Ir al Puerto en moto' : '🏍 Volver al barrio en moto') : c.tipo === 'pasaje' ? (c.dest === 'B' ? '🚶 Ir al Puerto (Mercado y rambla)' : '🚶 Volver al barrio') : c.tipo === 'npc' ? 'Hablar con ' + c.npc.nombre : c.tipo === 'mision' ? 'Agarrar ' + c.m.cosa : c.tipo === 'cont' ? 'Revisar ' + c.mueble : c.tipo === 'nota' ? 'Leer nota' : c.tipo === 'secreto' ? 'Revisar' : c.tipo === 'puerta' ? (c.puerta.tipo === 'rompible' ? 'Echar la puerta' : 'Abrir la puerta') : c.tipo === 'alarma' ? 'Revisar el auto' : c.tipo === 'refugio' ? (c.r === 'catre' ? 'Catre: dormir, guardar, vecinos' : c.r === 'banco' ? 'Banco de trabajo' : c.r === 'radio' ? (R.ref.radio ? 'Escuchar la radio' : 'Arreglar la radio') : c.r === 'huerta' ? (R.ref.cosecha ? 'Cosechar la huerta' : 'La huerta') : 'La barricada') : c.tipo === 'bengala' ? '🔥 Prender la bengala' : R.piezas.length >= 3 ? 'Subir al furgón' : 'Furgón del Flaco (te faltan piezas)') : '';
     if (c) { b.innerHTML = `${movil ? '👆' : mandoActivo ? glifo(BT.A) : '<kbd>E</kbd>'} ${txtP}`; b.classList.remove('oculto'); interactuarFn = () => usarMVD(c); }
     else { b.classList.add('oculto'); interactuarFn = null; }
   }
@@ -3885,6 +3963,9 @@ function simMVD(dt) {
 const BOTIN_TXT = { comida: 'Comida y yerba: +1 mate', botiquin: 'Botiquín: +50 de vida y un mate', balas: 'Balas para tus armas', petardos: '3 petardos de fin de año', molotov: '2 botellas de grappa (molotov)', materiales: 'Tablas y clavos: +2 vallas', nada: 'Nada. Ni una moneda.', plata: 'Unas monedas y una caja de balas' };
 function usarMVD(c) {
   const R = mvdRun; if (!c || estado !== 'jugando') return;
+  if (c.tipo === 'pasaje') { cruzarBarrio(c.dest, enMoto); return; }
+  if (c.tipo === 'moto') { subirMoto(); return; } if (c.tipo === 'bajar') { bajarMoto(); return; } // v14
+  if (c.tipo === 'lancha') { usarLancha(); return; } // v14
   if (c.tipo === 'bote') {
     const falta = Object.keys(PIEZAS).filter(k => !R.piezas.includes(k));
     if (falta.length) { aviso('Te falta ' + falta.map(k => PIEZAS[k]).join(', ')); sonido.clic(); return; }
@@ -3915,6 +3996,7 @@ function botinMVD(b) {
   if (b.startsWith('arma:')) { const id = b.slice(5); const nueva = !tiene.has(id); tiene.add(id); const a = A(id); if (a.tipo === 'fuego') { cargador[id] = cargMax(a); reserva[id] = (reserva[id] || 0) + a.cargador * 2; } armarBarra(); elegirArma(id); aviso((nueva ? '¡Nueva arma! ' : 'Más balas: ') + a.nombre); sonido.plata(); return; }
   if (b === 'alijo') { R.pesos = pesos += 90; lanzN.molotov += 2; J.blindaje = Math.min(100, J.blindaje + 50); for (const id of tiene) { const a = A(id); if (a.tipo === 'fuego' && reserva[id] !== Infinity) reserva[id] = (reserva[id] || 0) + a.cargador * 3; } hudLanz(); mensaje('★★ ¡Alijo!', '90 pesos, balas de sobra, 2 molotov y un chaleco', false); sonido.victoria(); return; }
   if (b === 'bengala') { R.bengala = true; mensaje('¡Bengalas de la Aduana!', 'Con esto el helicóptero te ve. Falta la antena en la radio del garaje', false, 2.6); sonido.objetivo(); return; } // v13
+  if (botinB14(b)) return; // v14: nafta, el bidón de la lancha, la llave
   if (b === 'nota') b = 'balas';
   rarezaMVD();
   if (b === 'comida') { R.mates++; J.vida = Math.min(J.vidaMax, J.vida + 10); }
@@ -3942,20 +4024,22 @@ function secretoMVD(id) {
   if (id === 'plata') revisarSkins();
 }
 function ganarMVD(final = 'furgon') {
+  if (enMoto) bajarMoto(true); // v14
   const R = mvdRun, P = perfilMVD(); ocultar('trueque'); refAbierto = null; OBJ.activo = false; agachar(false); estado = 'fin';
   if (!(P.finales = P.finales || []).includes(final)) P.finales.push(final); // v13: tres finales disparando = false; autoDisparo = false; if (document.pointerLockElement) document.exitPointerLock();
   P.ganado = (P.ganado || 0) + 1; const min = Math.round(R.t / 60); if (!P.mejor || min < P.mejor) P.mejor = min; P.run = null; perfil.bajas += bajas; guardarPerfil(perfil);
   $('hist-usar').classList.add('oculto'); interactuarFn = null;
   sonido.victoria(); mundo.fuegos(4); mundo.setAlba(1); capaJuego(false); $('mvd-hud').classList.add('oculto'); $('franjas').classList.add('on');
   mvdEsc = { t: 0, msg: 0, final }; scene.fog.density = MAPA.atmo.densidad; finNoche();
-  $('fin').classList.add('victoria'); $('fin-titulo').textContent = final === 'heli' ? '¡Te sacó el Ejército!' : final === 'resistir' ? '¡El barrio resiste!' : '¡Te fuiste de Montevideo!';
+  $('fin').classList.add('victoria'); $('fin-titulo').textContent = final === 'lancha' ? '¡Zarpaste en la OLIVIA!' : final === 'heli' ? '¡Te sacó el Ejército!' : final === 'resistir' ? '¡El barrio resiste!' : '¡Te fuiste de Montevideo!';
   const GG = R.gente || {}, salvados = [GG.silvia && GG.silvia.estado === 'furgon' ? 'la maestra Silvia y dos gurises de 4º' : '', GG.marta && GG.marta.estado === 'curada' ? 'Marta, la farmacéutica' : ''].filter(Boolean);
   const V13 = vecinosEnRefugio(R).map(id => gente.get(id).def.nombre);
-  if (final === 'heli') $('fin-sub').innerHTML = `Solo en MVD: la bengala, la escalera y arriba, en <b>${min} min</b> (día ${diasDe(R.t)}).` + (V13.length ? `<br>En el helicóptero suben también: <b>${V13.join(', ')}</b>.` : '<br>Desde arriba, el barrio parece un mapa viejo.');
+  if (final === 'lancha') $('fin-sub').innerHTML = textoLancha(R, min);
+  else if (final === 'heli') $('fin-sub').innerHTML = `Solo en MVD: la bengala, la escalera y arriba, en <b>${min} min</b> (día ${diasDe(R.t)}).` + (V13.length ? `<br>En el helicóptero suben también: <b>${V13.join(', ')}</b>.` : '<br>Desde arriba, el barrio parece un mapa viejo.');
   else if (final === 'resistir') $('fin-sub').innerHTML = `Solo en MVD: el garaje del Pocho es ahora <b>el refugio de Ciudadela</b>. Día ${diasDe(R.t)}, ${R.ref.hordas} horda${R.ref.hordas === 1 ? '' : 's'} aguantada${R.ref.hordas === 1 ? '' : 's'}.<br>Se quedan con vos: <b>${V13.join(', ')}</b>. Montevideo resiste.`;
   else $('fin-sub').innerHTML = `Solo en MVD: saliste del barrio en <b>${min} min</b>.` + (salvados.length ? `<br>En la caja del furgón van con vos: <b>${salvados.join(' y ')}</b>.` : '');
   $('fin-stats').innerHTML = [[bajas, 'zombis'], [R.notas.length + '/' + NOTAS.length, 'notas'], [R.secretos.length + '/' + SECRETOS.length, 'secretos'], [R.abiertos.length, 'cosas revisadas'], [Object.values(R.gente || {}).filter(e => e.rep > 0).length, 'vecinos que te deben una']].map(([b, t]) => `<div><b>${b}</b><small>${t}</small></div>`).join('');
-  $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min · finales: ${P.finales.length}/3 (${P.finales.map(f => ({ furgon: 'furgón', heli: 'helicóptero', resistir: 'resistir' })[f]).join(', ')})`; $('b-otra').textContent = 'Nueva partida';
+  $('fin-logros').innerHTML = `Escapes: ${P.ganado} · mejor tiempo ${P.mejor} min · finales: ${P.finales.length}/4 (${P.finales.map(f => ({ furgon: 'furgón', heli: 'helicóptero', resistir: 'resistir', lancha: 'lancha' })[f]).join(', ')})`; $('b-otra').textContent = 'Nueva partida';
   setTimeout(() => { mostrar('fin'); capaJuego(false); $('franjas').classList.remove('on'); }, 8200);
 }
 // ---- v10.1: comerciantes (trueque) y Doña Chela ----
@@ -3981,7 +4065,9 @@ function ofertasDe(id) {
     { t: 'Chapa abulonada: +40 de blindaje', p: 40, m: 1, f: () => { J.blindaje = Math.min(100, J.blindaje + 40); } },
     { t: 'Tablas para tapiar: +2 vallas', p: 30, f: () => { vallasN += 2; } },
     { t: 'Pista: la radio de la 1B', p: 30, f: () => pista('radio'), no: noHay('radio') },
-    { t: 'Pista: la celda del fondo', p: 50, f: () => pista('plata'), no: noHay('plata') }];
+    { t: 'Pista: la celda del fondo', p: 50, f: () => pista('plata'), no: noHay('plata') },
+    { t: 'Lata de nafta para la Yumbo (+50)', p: 30, f: () => { const M = motoR(); M.nafta = Math.min(100, M.nafta + 50); if (motoM) motoM.nafta = M.nafta; } }, // v14
+    { t: 'Arreglar la Yumbo', p: 0, m: 2, f: () => { const M = motoR(); M.dano = 0; if (motoM) motoM.dano = 0; }, no: !(R.moto && R.moto.dano > 0) }];
   return [];
 }
 let tqC = null;
@@ -4012,7 +4098,7 @@ function abrirDialogo(n) {
   // la cámara se da vuelta suave hacia la cara del que habla
   const hx = n.p.x - J.pos.x, hz = n.p.z - J.pos.z, hy = n.y + 1.45 * n.esc + n.A.gy * n.esc - (J.pos.y + 1.6);
   dlgCam = { yaw: Math.atan2(-hx, -hz), pitch: Math.max(-0.5, Math.min(0.3, Math.atan2(hy, Math.hypot(hx, hz)))) };
-  sonido.clic(); pintarDialogo(); mostrar('dialogo'); document.body.classList.add('con-dialogo');
+  sonido.clic(); pintarDialogo(); mostrar('charla'); document.body.classList.add('con-dialogo');
 }
 function camDialogo(dt) {
   if (!dlgCam || !dlgN) return;
@@ -4046,7 +4132,7 @@ function elegirDialogo(o) {
 }
 function cerrarDialogo(sinSeguir) {
   if (!dlgN) return;
-  dlgN.habla = 0.6; dlgN = null; dlgCam = null; document.body.classList.remove('con-dialogo'); ocultar('dialogo');
+  dlgN.habla = 0.6; dlgN = null; dlgCam = null; document.body.classList.remove('con-dialogo'); ocultar('charla');
   if (!sinSeguir) seguir();
 }
 clic('b-dlg-chau', () => cerrarDialogo());
@@ -4080,8 +4166,8 @@ function simGente(dt, noche) {
       const S = (R.gente || {}).silvia || {};
       if (!S.comida && dia >= 4) { vis = false; if (!S.idos) { S.idos = true; R.gente = R.gente || {}; R.gente.silvia = S; } }
       if (S.estado === 'furgon' && !n.enFurgon) { // se mudan al portón norte, junto al furgón
-        const k = ['silvia', 'lucia', 'mateo'].indexOf(n.id), e = mvd.barrio.escape; n.p.set(e.x - 2.2 + k * 1.1, 0, e.z - 4.6 + (k === 1 ? 0.4 : 0)); n.y = mvd.sueloEn(n.p.x, n.p.z); n.yaw = Math.PI; n.pose = k ? 'nene' : 'parado'; n.enFurgon = true;
-        const c = mvd.cosas.find(q => q.id === 'g' + n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw), 0, n.p.z + Math.cos(n.yaw)); c.L = null; }
+        const k = ['silvia', 'lucia', 'mateo'].indexOf(n.id), e = mvdA.barrio.escape; n.p.set(e.x - 2.2 + k * 1.1, 0, e.z - 4.6 + (k === 1 ? 0.4 : 0)); n.y = mvd.sueloEn(n.p.x, n.p.z); n.yaw = Math.PI; n.pose = k ? 'nene' : 'parado'; n.enFurgon = true;
+        const c = mvdA.cosas.find(q => q.id === 'g' + n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw), 0, n.p.z + Math.cos(n.yaw)); c.L = null; }
       }
     }
     if (n.id === 'nati') n.pose = E.estado === 'grave' ? 'herida' : E.estado === 'ayudada' ? 'parado' : 'asustado';
@@ -4089,6 +4175,7 @@ function simGente(dt, noche) {
     if (n.id === 'tito') n.pose = E.estado === 'echado' ? 'parado' : 'mostrador';
     if (n.id === 'walter') n.apunta = !E.estado || (E.estado === 'echado') ? Math.min(1, n.apunta + 0.2) : Math.max(0, n.apunta - 0.1);
     if (n.id === 'chueco') n.apunta = E.estado === 'amigo' ? 0 : (E.pago === dia ? 0.1 : 0.55);
+    vis = genteB14(n, E, vis, dia, noche); // v14: cada uno en su barrio, y lo que pasó en el Puerto
     n.visible = vis;
     const c = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === n.id); if (c) c.visible = vis;
   }
@@ -4101,7 +4188,7 @@ function abrirTrueque(C) {
   $('tq-titulo').textContent = C.titulo; let linea = C.linea, of = ofertasDe(C.id);
   const Q = MISIONES.find(q => q.npc === C.id), est = Q && R.misiones[Q.id], misOf = [];
   if (Q) {
-    if (!est) { linea = (C.id === 'chela' ? '' : C.linea + ' ') + Q.pide; misOf.push({ t: '📜 Misión: traer ' + Q.cosa + ' (' + Q.lugar + ')', p: 0, f: () => { R.misiones[Q.id] = 'buscando'; const c = mvd.cosas.find(q => q.id === Q.id); c.visible = true; c.abierto = false; mvd.refrescar(tiempo); aviso('Misión: ' + Q.cosa + ' · ' + Q.lugar); } }); }
+    if (!est) { linea = (C.id === 'chela' ? '' : C.linea + ' ') + Q.pide; misOf.push({ t: '📜 Misión: traer ' + Q.cosa + ' (' + Q.lugar + ')', p: 0, f: () => { R.misiones[Q.id] = 'buscando'; const c = mvdA.cosas.find(q => q.id === Q.id); c.visible = true; c.abierto = false; mvd.refrescar(tiempo); aviso('Misión: ' + Q.cosa + ' · ' + Q.lugar); } }); }
     else if (est === 'buscando') linea = Q.espera;
     else if (est === 'encontrado') { linea = Q.trae; misOf.push({ t: '🎁 Entregar ' + Q.cosa + ' · ' + Q.premio, p: 0, f: () => { R.misiones[Q.id] = 'hecha'; premioMision(Q.id); mensaje('Misión cumplida', C.nombre + ': ' + Q.premio, false); sonido.victoria(); } }); }
     else if (C.id === 'chela' || C.id === 'facu') linea = Q.gracias;
@@ -4133,7 +4220,7 @@ const RADIO = ['📻 «…el furgón del Flaco sigue en el portón norte, repito
 let radioT = 45;
 // ---- v11.1: apertura (Día 0) y objetivo guiado ----
 let mvdIntro = null, mvdAmbT = 4, mvdObjTxt = '';
-const _iv = (x, y, z) => { const p = mvd.aMundo(x, z); return new THREE.Vector3(p.x, y, p.z); }; // v12: barrio estirado
+const _iv = (x, y, z) => { const p = mvdA.aMundo(x, z); return new THREE.Vector3(p.x, y, p.z); }; // v12: barrio estirado
 const INTRO_POS = new THREE.CatmullRomCurve3([_iv(-30, 28, -6), _iv(-16, 22, 9), _iv(-4, 15, 3), _iv(-4, 10.5, -12), _iv(-4, 6.2, -27), _iv(-12, 3.4, -34.2)]);
 const INTRO_MIRA = new THREE.CatmullRomCurve3([_iv(-12, 2, 14), _iv(-10, 2, 14), _iv(-4, 2, -10), _iv(-4, 2, -30), _iv(-10, 2, -37), _iv(-12, 1.8, -40)]);
 const INTRO_TXT = [[3, 'RADIO CARVE · 03:12', '«Última transmisión. Se pide a los vecinos del Cordón y la Ciudad Vieja que no salgan de sus casas.»'],
@@ -4151,7 +4238,7 @@ function terminarIntro(silencio) {
   if (silencio) return;
   const f = $('fundido'); f.className = 'on'; setTimeout(() => { f.className = ''; }, 380);
   capaJuego(true); $('mvd-hud').classList.remove('oculto'); interactuarFn = null; mvdCerca = null;
-  const s = mvd.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvd.pisoEn(s.x, s.z); J.yaw = s.yaw; J.pitch = -0.05;
+  const s = mvdA.spawn; J.pos.x = s.x; J.pos.z = s.z; J.pos.y = mvdA.pisoEn(s.x, s.z); J.yaw = s.yaw; J.pitch = -0.05;
   sonido.despertar(); mensaje('Te despertás en el garaje del Pocho', 'Anoche te escondiste acá. Afuera, silencio. Demasiado.', false, 3.4); guardarMVD(); hud();
 }
 function animIntro(dt) {
@@ -4168,16 +4255,18 @@ addEventListener('keydown', e => { if (mvdIntro && ['Space', 'Enter', 'Escape', 
 addEventListener('pointerdown', () => { if (mvdIntro && mvdIntro.t > 0.6) terminarIntro(); }, true);
 function guiaMVD(R, L) {
   let txt = '', p = null, fin = false;
-  if (R.guia === 0) { const G = mvd.locales.find(q => q.id === 'garaje'); if (L !== G && (J.pos.x - mvd.spawn.x) ** 2 + (J.pos.z - mvd.spawn.z) ** 2 > 16) { R.guia = 1; sonido.objetivo(); aviso('✔ Saliste del garaje'); } else { txt = 'Salí del garaje a la calle Ciudadela'; p = G.ent; } }
-  if (R.guia === 1) { const C = mvd.cosas.find(q => q.botin === 'arma:machete'); if (tiene.has('machete') || (C && C.abierto)) { R.guia = 2; sonido.objetivo(); aviso('✔ Ya tenés con qué defenderte'); } else { txt = 'Agarrá el machete en la Ferretería El Tornillo, al lado'; p = C.p; } }
-  if (R.guia === 2) { const N = mvd.cosas.find(q => q.tipo === 'npc' && q.npc.id === 'ruben'); txt = 'Hablá con Rubén, el kiosquero de la calle Yi'; p = N.p; }
-  if (R.guia >= 3) { const O = objetivoHistoria(R); txt = O.txt; p = O.p || null; if (!p && R.piezas.length >= 3) { txt += ' · o el furgón del Flaco, portón norte'; p = mvd.bote.p; } fin = true; } // v13: la historia por días
+  if (R.guia === 0) { const G = mvdA.locales.find(q => q.id === 'garaje'); if (L !== G && (J.pos.x - mvdA.spawn.x) ** 2 + (J.pos.z - mvdA.spawn.z) ** 2 > 16) { R.guia = 1; sonido.objetivo(); aviso('✔ Saliste del garaje'); } else { txt = 'Salí del garaje a la calle Ciudadela'; p = G.ent; } }
+  if (R.guia === 1) { const C = mvdA.cosas.find(q => q.botin === 'arma:machete'); if (tiene.has('machete') || (C && C.abierto)) { R.guia = 2; sonido.objetivo(); aviso('✔ Ya tenés con qué defenderte'); } else { txt = 'Agarrá el machete en la Ferretería El Tornillo, al lado'; p = C.p; } }
+  if (R.guia === 2) { const N = mvdA.cosas.find(q => q.tipo === 'npc' && q.npc.id === 'ruben'); txt = 'Hablá con Rubén, el kiosquero de la calle Yi'; p = N.p; }
+  if (R.guia >= 3) { const O = objetivoHistoria(R); txt = O.txt; p = O.p || null; if (!p && R.piezas.length >= 3) { txt += ' · o el furgón del Flaco, portón norte'; p = mvdA.bote.p; } fin = true; } // v13: la historia por días
+  if (guiaExtra) { const g = guiaExtra(R, txt, p, fin); if (g) { txt = g.txt; p = g.p; fin = true; } } // v14: la lancha y el Puerto
+  if (p && barrioDe(p.x, p.z) !== barrioAct) { const ps = mvd.cosas.find(q => q.tipo === 'pasaje'); txt += barrioAct === 'B' ? ' · volvé al barrio por la Ciudadela' : ' · queda en el Puerto: andá por el pasaje de la calle del medio'; p = ps ? ps.p : p; } // v14: lo que queda en el otro barrio se marca en el pasaje
   mvdGuiaP = p;
   const d = p ? Math.round(Math.hypot(p.x - J.pos.x, p.z - J.pos.z)) : 0;
   const html = `<small>${fin ? 'Objetivo' : 'Primeros pasos · ' + (R.guia + 1) + '/3'}</small>${txt}${p ? ` · ${d} m` : ''}`;
   if (html !== mvdObjTxt) { mvdObjTxt = html; $('mvd-obj').innerHTML = html; }
 }
-let mvdGuiaP = null;
+let mvdGuiaP = null, guiaExtra = null;
 // v13: los otros dos finales. El helicóptero sube con vos colgado de la escalera; el refugio: la cámara se aleja de la cortina al amanecer
 function animFinal13(E, dt) {
   E.t += dt; const k = Math.min(1, E.t / 8), s = k * k * (3 - 2 * k);
@@ -4189,7 +4278,7 @@ function animFinal13(E, dt) {
     while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg === 2) mundo.fuegos(2); E.msg++; }
   } else {
     const G = LG13(), c = puertaRefugio, out = new THREE.Vector3(3.5 - s * 2.5, 0, -G.p / 2 - 5.5 - s * 1.5).applyMatrix4(G.M);
-    /* grúa: arranca a la altura de los ojos en la vereda de enfrente y sube por encima de la cortina (no se aleja: la calle es angosta) */ const pos = new THREE.Vector3(out.x, mvd.sueloEn(out.x, out.z) + 1.7 + s * 11, out.z), mira = new THREE.Vector3(c.x, mvd.sueloEn(c.x, c.z) + 1.6, c.z);
+    /* grúa: arranca a la altura de los ojos en la vereda de enfrente y sube por encima de la cortina (no se aleja: la calle es angosta) */ const pos = new THREE.Vector3(out.x, mvdA.sueloEn(out.x, out.z) + 1.7 + s * 11, out.z), mira = new THREE.Vector3(c.x, mvdA.sueloEn(c.x, c.z) + 1.6, c.z);
     const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z; camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
     const L = [[0, 'El refugio de Ciudadela', 'La cortina tapiada, la huerta, la radio prendida'], [2.8, 'Se quedan', 'Los vecinos, el Pocho y vos. Mañana se siembra de nuevo'], [5.4, 'Montevideo resiste', 'Radio Sarandí los anota: barrio que resiste']];
     while (E.msg < L.length && E.t >= L[E.msg][0]) { mensaje(L[E.msg][1], L[E.msg][2], false); if (E.msg >= 1) mundo.fuegos(3); E.msg++; }
@@ -4198,7 +4287,7 @@ function animFinal13(E, dt) {
 }
 // la escapada: letterbox, la cámara deja el muelle, sube y mira cómo el pesquero se va al río mientras amanece
 function animEscape(dt) {
-  const E = mvdEsc; if (E.final === 'heli' || E.final === 'resistir') return animFinal13(E, dt); E.t += dt; const b = mvd.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
+  const E = mvdEsc; if (E.final === 'lancha') return animLancha14(E, dt); if (E.final === 'heli' || E.final === 'resistir') return animFinal13(E, dt); E.t += dt; const b = mvdA.bote.p, k = Math.min(1, E.t / 7.5), s = k * k * (3 - 2 * k);
   const pos = new THREE.Vector3(b.x + 7, 3.2 + s * 14, b.z - 10 - s * 4), mira = new THREE.Vector3(b.x, 1.6 + s * 2, b.z + s * 20);
   const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z;
   camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
@@ -4211,38 +4300,38 @@ function animEscape(dt) {
 const refNuevo = () => ({ catre: 0, banco: 0, radio: 0, huerta: 0, barricada: 0, barrHP: 0, cosecha: 0, hordas: 0, diaBono: 1, partes: [] });
 let mvdHorda = null, mvdHeli = null, mvdNocheT = null, agachado = false, agachK = 0, ruidoJ = 0, pasosT = 0, mvdWalterT = 0;
 const heli13 = crearHelicoptero(scene), bengala13 = crearBengala(scene);
-const LG13 = () => mvd.locales.find(l => l.id === 'garaje');
+const LG13 = () => mvdA.locales.find(l => l.id === 'garaje');
 const puertaRefugio = new THREE.Vector3(); // afuera de la cortina, donde pega la horda
-{ const G = LG13(); puertaRefugio.set(0, 0, -G.p / 2 - 0.9).applyMatrix4(G.M); const p = mvd.aMundo(-7.6, 14); mvd.cosas.push({ id: 'bengala13', tipo: 'bengala', p, y: mvd.sueloEn(p.x, p.z) + 0.9, abierto: false, visible: false }); }
+{ const G = LG13(); puertaRefugio.set(0, 0, -G.p / 2 - 0.9).applyMatrix4(G.M); const p = mvdA.aMundo(-7.6, 14); mvdA.cosas.push({ id: 'bengala13', tipo: 'bengala', p, y: mvdA.sueloEn(p.x, p.z) + 0.9, abierto: false, visible: false }); }
 function nivelesVis(R) { const f = R.ref; return { catre: f.catre, banco: f.banco, radio: f.radio - 1, huerta: f.huerta, barricada: f.barricada }; }
-function refrescarRefugio() { if (mvdRun && mvdRun.ref) mvd.refugio.poner(nivelesVis(mvdRun)); }
-const enRefugio = () => mvd.adentroDe(J.pos.x, J.pos.z) === LG13();
+function refrescarRefugio() { if (mvdRun && mvdRun.ref) mvdA.refugio.poner(nivelesVis(mvdRun)); }
+const enRefugio = () => mvdA.adentroDe(J.pos.x, J.pos.z) === LG13();
 const vecinosEnRefugio = R => Object.keys(VECINOS).filter(id => ((R.gente || {})[id] || {}).refugio);
 function capMVD(R) { const f = R.ref; if (!f.radio) return 0; if (!R.bengala) return 1; if (f.radio < 2) return 2; return 3; }
 
 // ---- la historia por días: el objetivo de la brújula ----
 function objetivoHistoria(R) {
   const dia = diasDe(R.t), noche = nocheDe(R.t), cap = capMVD(R), G = LG13();
-  if (mvdHeli) return { txt: mvdHeli.fase === 'llega' ? '¡Subí a la escalera del helicóptero!' : `Aguantá en la plazoleta: el helicóptero llega en ${Math.max(0, Math.ceil(60 - mvdHeli.t))} s`, p: mvd.cosas.find(q => q.id === 'bengala13').p };
+  if (mvdHeli) return { txt: mvdHeli.fase === 'llega' ? '¡Subí a la escalera del helicóptero!' : `Aguantá en la plazoleta: el helicóptero llega en ${Math.max(0, Math.ceil(60 - mvdHeli.t))} s`, p: mvdA.cosas.find(q => q.id === 'bengala13').p };
   if (mvdHorda && mvdHorda.vivos > 0) return { txt: R.ref.barricada ? `Defendé la cortina del garaje · barricada ${Math.max(0, Math.round(R.ref.barrHP / BARR_HP[R.ref.barricada] * 100))}% · quedan ${mvdHorda.vivos}` : `¡La horda viene por vos! Quedan ${mvdHorda.vivos}`, p: puertaRefugio };
   if (cap === 0) return { txt: 'Arreglá la radio del garaje (2 🪵 de chatarra)', p: G.centro };
-  if (cap === 1) { const c = mvd.cosas.find(q => q.botin === 'bengala'); return { txt: 'Conseguí una bengala roja en el depósito aduanero', p: c && c.p }; }
+  if (cap === 1) { const c = mvdA.cosas.find(q => q.botin === 'bengala'); return { txt: 'Conseguí una bengala roja en el depósito aduanero', p: c && c.p }; }
   if (cap === 2) return { txt: 'Poné la antena en la radio del garaje para hablar con el Comando', p: G.centro };
   if (dia < 5 || (dia === 5 && noche)) { const falta = Math.max(0, (4 * MVD_CICLO + MVD_NOCHE) - R.t); return { txt: `Sobreviví hasta el amanecer del día 5 · faltan ${Math.floor(falta / 60)}:${String(Math.floor(falta % 60)).padStart(2, '0')}`, p: null }; }
-  if (!R.heliPerdido) return { txt: '¡Prendé la bengala en la fuente de la Plazoleta Yi!', p: mvd.cosas.find(q => q.id === 'bengala13').p };
-  return { txt: R.piezas.length >= 3 ? '¡Al furgón del Flaco, portón norte!' : `El helicóptero se fue. Juntá las piezas del furgón (${R.piezas.length}/3) o hacé fuerte el refugio`, p: R.piezas.length >= 3 ? mvd.bote.p : null };
+  if (!R.heliPerdido) return { txt: '¡Prendé la bengala en la fuente de la Plazoleta Yi!', p: mvdA.cosas.find(q => q.id === 'bengala13').p };
+  return { txt: R.piezas.length >= 3 ? '¡Al furgón del Flaco, portón norte!' : `El helicóptero se fue. Juntá las piezas del furgón (${R.piezas.length}/3) o hacé fuerte el refugio`, p: R.piezas.length >= 3 ? mvdA.bote.p : null };
 }
 
 // ---- las noches ----
 function alAnochecer(R, silencio) {
   const dia = diasDe(R.t), tipo = tipoNoche(dia), N = NOCHES[tipo];
   mvdNocheT = tipo;
-  if (N.clima) { eventoOla = N.clima; clima.set(N.clima, J.pos); climaT = 0; if (N.clima === 'apagon') { mvd.apagon(true); if (!silencio) sonido.apagon(); } else if (!silencio) sonido.trueno(); }
+  if (N.clima) { eventoOla = N.clima; clima.set(N.clima, J.pos); climaT = 0; if (N.clima === 'apagon') { mvdA.apagon(true); if (mvdB) mvdB.apagon(true); if (!silencio) sonido.apagon(); } else if (!silencio) sonido.trueno(); }
   if (N.horda && !(R.hordaHecha || []).includes(dia)) mvdHorda = { dia, t: silencio ? 6 : 14, n: N.horda + Math.max(0, dia - 5) * 3, salieron: 0, vivos: 0, lista: [] };
   if (!silencio) mensaje(N.nombre, `Noche ${dia}. ${N.sub}`, true, 2.6);
 }
 function finNoche() {
-  if (eventoOla) { eventoOla = null; clima.set(null, J.pos); } mvd.apagon(false); mvdNocheT = null;
+  if (eventoOla) { eventoOla = null; clima.set(null, J.pos); } mvdA.apagon(false); if (mvdB) mvdB.apagon(false); mvdNocheT = null;
 }
 function alAmanecer(R) {
   finNoche();
@@ -4263,8 +4352,22 @@ function alAmanecer(R) {
 
 // ---- la horda: sale por las dos puntas de Ciudadela y va derecho a la cortina del garaje ----
 const TIPOS_HORDA = dia => { const r = Math.random(); return r < 0.12 ? 'explosivo' : r < 0.22 ? 'griton' : r < 0.32 && dia >= 4 ? 'escupidor' : r < 0.55 ? 'corredor' : 'normal'; };
+// v14: si la horda sale mientras estás en el Puerto, golpea la cortina sin vos (los vecinos aguantan como pueden)
+function hordaAusente(R, H) {
+  let muertos = 0; for (const z of H.lista) if (!z.vivo) muertos++;
+  const quedan = Math.max(0, H.n - muertos), V = vecinosEnRefugio(R), f = R.ref, max = BARR_HP[f.barricada] || 0;
+  let txt;
+  if (f.barricada > 0 && f.barrHP > 0) {
+    const dmg = Math.round(quedan * 38 * (V.includes('walter') ? 0.55 : 1) * Math.max(0.4, 1 - V.length * 0.08));
+    f.barrHP = Math.max(0, f.barrHP - dmg);
+    txt = f.barrHP > 0 ? `Mientras estabas en el Puerto, la horda le pegó a la cortina del garaje: barricada al ${Math.round(f.barrHP / max * 100)}%` : 'Mientras estabas en el Puerto, la horda rompió la barricada. Los vecinos se encerraron en el fondo y aguantaron';
+  } else { const robo = Math.min(pesos, 40 + quedan * 4); pesos -= robo; R.pesos = pesos; f.cosecha = Math.floor((f.cosecha || 0) / 2); txt = `La horda pasó por el garaje sin barricada: revolvieron todo (−$${robo}${f.huerta ? ', media cosecha' : ''})`; }
+  (R.hordaHecha = R.hordaHecha || []).push(H.dia); f.hordas++; OBJ.activo = false; H.objOn = false; mvdHorda = null;
+  mensaje('La horda, sin vos', txt, true, 3.2); guardarMVD();
+}
 function simHorda(R, dt) {
   const H = mvdHorda; if (!H) return;
+  if (barrioAct !== 'A') { if (H.salieron > 0 || (H.t -= dt) <= 0) hordaAusente(R, H); return; }
   if (H.salieron < H.n && (H.t -= dt) <= 0) {
     H.t = 1.1 + Math.random() * 0.8;
     if (H.salieron === 0) { mensaje('¡La horda!', R.ref.barricada ? 'Van para la cortina del garaje. Defendela desde adentro' : 'No tenés barricada: vienen por vos', true, 2.4); sonido.oleada(); sonido.rugido && sonido.rugido(0.6); }
@@ -4343,6 +4446,7 @@ function abrirRefugio(k) {
     titulo = '📻 La radio';
     if (!f.radio) linea = 'La radio a válvulas del Pocho. No prende: le faltan cables y una pila de auto. Con un poco de chatarra la revivís.';
     else { const i = Math.min(dia, 6) - 1; linea = RADIO_DIAS[i]; if (!f.partes.includes(dia)) { f.partes.push(dia); sonido.estatica(); }
+      if (dia >= 3 && dia <= 5 && !(R.puerto && R.puerto.zarpo)) { linea += '  …y en otra frecuencia, una voz ronca: «Acá el Tano Ferreyra, de la lancha OLIVIA. Salgo de la escollera del Puerto para Colonia apenas consiga nafta. Hay lugar para tres. Cambio.»'; const P = P14(); if (!P.radio) { P.radio = true; aviso('📻 Nueva salida: la OLIVIA, en el Puerto'); } }
       const tn = tipoNoche(dia + (noche ? 0 : 1)); if (f.radio >= 2) linea += `  — Pronóstico del Comando para la próxima noche: ${NOCHES[tn].nombre.toLowerCase()}.`; }
     mejora(MEJORAS_REF.radio, f.radio, () => { f.radio++; if (f.radio === 1) { mensaje('¡La radio anda!', 'Escuchala: hay una salida que no es el furgón', false, 2.4); sonido.radio(); } else { mensaje('Antena arriba', 'El Comando te tiene anotado: día 5 al amanecer, Plazoleta Yi', false, 2.6); sonido.objetivo(); } });
     if (f.radio >= 2 && dia >= 6 && !noche) {
@@ -4380,24 +4484,24 @@ function opcionRefugio(n, E) {
 function ubicarEnRefugio(n, k) {
   const G = LG13(), [x, z, ry] = LUGARES_VECINOS[k % LUGARES_VECINOS.length];
   const p = new THREE.Vector3(x, 0, z).applyMatrix4(G.M), q = new THREE.Vector3(x - Math.sin(ry), 0, z - Math.cos(ry)).applyMatrix4(G.M);
-  n.p.set(p.x, 0, p.z); n.y = mvd.sueloEn(p.x, p.z); n.yaw = Math.atan2(q.x - p.x, q.z - p.z); n.yaw0 = n.yaw; n.enRefugio = true;
+  n.p.set(p.x, 0, p.z); n.y = mvdA.sueloEn(p.x, p.z); n.yaw = Math.atan2(q.x - p.x, q.z - p.z); n.yaw0 = n.yaw; n.enRefugio = true;
   if (!n.donde0) n.donde0 = n.def.donde; n.def.donde = { local: 'garaje', x, z, ry };
   if (n.pose === 'herida' || n.pose === 'mostrador' || n.pose === 'botella' || n.pose === 'asustado' || n.pose === 'apoyado') n.pose = 'parado';
   n.apunta = 0;
-  const c = mvd.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = G; }
+  const c = mvdA.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === n.id); if (c) { c.p.set(n.p.x + Math.sin(n.yaw) * 1.05, 0, n.p.z + Math.cos(n.yaw) * 1.05); c.L = G; }
 }
 function refugioGente(R) { // corre adentro de simGente: muda a los que dijeron que sí
   let k = 0;
   for (const id of Object.keys(VECINOS)) { const E = (R.gente || {})[id]; if (!E || !E.refugio) continue;
-    for (const nid of [id, ...(VECINOS[id].con || [])]) { const n = gente.get(nid); if (!n) continue; if (!n.enRefugio) ubicarEnRefugio(n, k); n.visible = true; k++; const c = mvd.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === nid); if (c) c.visible = true; } }
+    for (const nid of [id, ...(VECINOS[id].con || [])]) { const n = gente.get(nid); if (!n) continue; if (!n.enRefugio) ubicarEnRefugio(n, k); n.visible = true; k++; const c = mvdA.cosas.find(cc => cc.tipo === 'npc' && cc.npc.id === nid); if (c) c.visible = true; } }
 }
 
 // ---- el helicóptero: bengala en la fuente, 60 s de aguante y la escalera ----
 function prenderBengala(c) {
   const R = mvdRun; if (mvdHeli) return;
   mvdHeli = { t: 0, fase: 'aguante', olaT: 2, sale: 0, x: c.p.x, z: c.p.z };
-  bengala13.g.position.set(c.p.x, mvd.sueloEn(c.p.x, c.p.z), c.p.z); bengala13.g.visible = true;
-  c.abierto = true; mvd.refrescar(tiempo); sonido.bengala(); oir(c.p.x, c.p.z, 70);
+  bengala13.g.position.set(c.p.x, mvdA.sueloEn(c.p.x, c.p.z), c.p.z); bengala13.g.visible = true;
+  c.abierto = true; mvdA.refrescar(tiempo); sonido.bengala(); oir(c.p.x, c.p.z, 70);
   mensaje('¡Bengala prendida!', 'Toda la plazoleta la vio. Los vivos… y los otros. Aguantá 60 segundos', true, 2.8);
   for (const z of zombis) if (z.vivo && (z.g.position.x - c.p.x) ** 2 + (z.g.position.z - c.p.z) ** 2 < 45 * 45) { z.despierto = true; z.tirado = false; z.alerta = 9; z.velMult = 1; }
   void R;
@@ -4413,7 +4517,7 @@ function simHeli(R, dt) {
     if (H.t >= 60) { H.fase = 'llega'; mensaje('¡Bajó la escalera!', 'Corré a la fuente y subí', false, 2.2); }
   }
   if (heli13.g.visible) {
-    const k = Math.min(1, Math.max(0, (H.t - 48) / 12)), s = k * k * (3 - 2 * k), y0 = mvd.sueloEn(H.x, H.z);
+    const k = Math.min(1, Math.max(0, (H.t - 48) / 12)), s = k * k * (3 - 2 * k), y0 = mvdA.sueloEn(H.x, H.z);
     heli13.g.position.set(H.x + 2, y0 + 60 - s * 52, H.z + 70 - s * 70); heli13.g.rotation.set(0.12 * (1 - s), Math.PI, 0.05 * Math.sin(tiempo * 0.7));
     heli13.animar(dt, tiempo); if ((H.sonT = (H.sonT || 0) - dt) <= 0) { H.sonT = 3; sonido.helicoptero(); }
   }
@@ -4429,7 +4533,7 @@ function sigiloK(z, noche) { // multiplica la distancia a la que te ven
   if ((fx * dx + fz * dz) / d < -0.2) k *= 0.55; // a la espalda ve poco
   void noche; return k;
 }
-function agachar(v) { if (!modoMVD || estado !== 'jugando') v = false; agachado = v === undefined ? !agachado : v; $('b-agachar') && $('b-agachar').classList.toggle('on', agachado); }
+function agachar(v) { if (!modoMVD || estado !== 'jugando' || enMoto) v = false; agachado = v === undefined ? !agachado : v; $('b-agachar') && $('b-agachar').classList.toggle('on', agachado); }
 function simSigilo(dt) {
   agachK += ((agachado ? 1 : 0) - agachK) * Math.min(1, dt * 9);
   ruidoJ = Math.max(0, ruidoJ - dt * 18);
@@ -4462,7 +4566,7 @@ function hudMVD(l, zn, noche) {
   g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 2, 0, 7); g.clip();
   g.fillStyle = 'rgba(70,70,78,0.7)'; for (const Mz of mvd.barrio.cuadras) { const [x0, y0] = pt(Mz.x0, Mz.z0), [x1, y1] = pt(Mz.x1, Mz.z1); g.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); }
   // v12: lo que te contó la gente queda marcado: zonas calientes (rojo), alcantarillas y portones (anillos), la valija
-  if (R.revelado && R.revelado.length) { const rv = R.revelado, todo = rv.includes('todo'), ZQ = { plaza: 'plaza', poli: 'e', dep: 'dep' };
+  if (R.revelado && R.revelado.length) { const rv = R.revelado, todo = rv.includes('todo'), ZQ = { plaza: 'plaza', poli: 'e', dep: 'dep', asador: 'mercado', garita: 'terminal', lancha: 'escollera' };
     g.fillStyle = 'rgba(255,40,30,0.22)'; g.strokeStyle = 'rgba(255,80,60,0.6)'; g.lineWidth = 1;
     for (const q of mvd.barrio.zonas) { const k = Object.keys(ZQ).find(kk => ZQ[kk] === q.id); if (!k || !(todo || rv.includes(k))) continue; const P = [pt(q.x0, q.z0), pt(q.x1, q.z0), pt(q.x1, q.z1), pt(q.x0, q.z1)]; g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (const p of P) g.lineTo(p[0], p[1]); g.closePath(); g.fill(); g.stroke(); }
     if (todo || rv.includes('refuerzos') || rv.includes('alcan')) { g.strokeStyle = 'rgba(255,140,60,0.9)'; g.lineWidth = 1.5; for (const q of mvd.refuerzos) { const [x, y] = pt(q.x, q.z); g.beginPath(); g.arc(x, y, q.tipo === 'alcantarilla' ? 3.5 : 5, 0, 6.3); g.stroke(); } }
@@ -4493,7 +4597,319 @@ clic('b-mvd-nueva', () => { const P = perfilMVD(); if (P.run && !confirm('¿Empe
 clic('b-mvd-notas', () => abrirNotas(-1, false));
 clic('b-mvd-volver', () => mostrar('inicio'));
 
+// ================= v14: EL PUERTO · la gente, la nafta, el bidón y la lancha (cuarto final) =================
+// El estado del Puerto vive en R.puerto; la moto en R.moto. Todo se engancha al resto con ganchos chicos (simGente, colocar, botín, usar, ganar).
+function P14() { const R = mvdRun; return R.puerto || (R.puerto = { asador: 'vivo', llave: false, bidon: false, pasajeros: [], dispuestos: [], conoce: false }); }
+function motoR() { const R = mvdRun; return R.moto || (R.moto = { tiene: false, nafta: 45, dano: 0, x: null, z: null, yaw: 0, barrio: 'A' }); }
+const SITIO_FACU = { barrio: 'B', local: 'pescaderia', x: 1.75, z: 1.2, ry: -0.7 };
+function ponerGenteB(n, D) { // mueve a alguien de la gente del Puerto a otro lugar (y su cosa para hablarle)
+  if (!n.donde0) n.donde0 = n.def.donde; n.def.donde = D;
+  const r = aLocalB(D.local, D.x, D.z), f = new THREE.Vector3(0, 0, -1).transformDirection(r.L.M), yaw = Math.atan2(f.x, f.z) + (D.ry || 0);
+  n.p.set(r.p.x, 0, r.p.z); n.y = PISO_B + 0.044; n.yaw = yaw; n.yaw0 = yaw;
+  const c = genteCosasB.find(q => q.id === 'g' + n.id); if (c) { c.p.set(n.p.x + Math.sin(yaw) * 1.05, 0, n.p.z + Math.cos(yaw) * 1.05); c.L = LOCALES_B.find(l => l.id === D.local); }
+}
+Object.defineProperty(G_DLG, 'P', { get: P14 });
+Object.assign(G_DLG, {
+  tieneMoto: () => !!(mvdRun && mvdRun.moto && mvdRun.moto.tiene),
+  darNafta(n) { const M = motoR(); M.nafta = Math.min(100, M.nafta + n); aviso('⛽ +' + n + ' de nafta para la moto'); },
+  armaGrande: () => ['escopeta', 'recortada', 'fal', 'metralleta', 'rifle'].includes(armaSel),
+  moverGente(id) { const n = gente.get(id); if (n && id === 'facundo') { ponerGenteB(n, SITIO_FACU); genteT = 0; } },
+  ocultarGente(id) { const n = gente.get(id); if (n) n.visible = false; genteT = 0; },
+  anotar(id) { const P = P14(); if (!P.dispuestos.includes(id)) P.dispuestos.push(id); },
+  candidatos() { // quiénes pueden subir a la OLIVIA: los del Puerto que aceptaron y los vecinos de tu refugio
+    const R = mvdRun, P = P14(), GG = R.gente || {}, out = [];
+    for (const id of P.dispuestos) {
+      if (id === 'facundo' && P.facu !== 'conRosa') continue;
+      if (id === 'rosa' && !['verdad', 'conFacu'].includes((GG.rosa || {}).estado)) continue;
+      if (id === 'gallego' && (GG.gallego || {}).estado === 'robado') continue;
+      out.push({ id, nombre: gente.get(id).def.nombre });
+    }
+    for (const id of vecinosEnRefugio(R)) out.push({ id, nombre: gente.get(id).def.nombre + ' (del refugio)' });
+    for (const id of P.pasajeros.slice()) if (!out.some(c => c.id === id)) P.pasajeros.splice(P.pasajeros.indexOf(id), 1);
+    return out;
+  },
+  zarpar() { setTimeout(zarparLancha, 60); }
+});
+// la gente del Puerto en simGente: cada uno se ve solo en su barrio; Facundo y Rosa según lo que hiciste
+function genteB14(n, E, vis, dia, noche) {
+  const enB = (n.def.donde.barrio || (n.donde0 && n.donde0.barrio)) === 'B';
+  if (enB !== (barrioAct === 'B')) vis = false;
+  if (!enB || !mvdRun) return vis;
+  const P = P14(), GG = mvdRun.gente || {};
+  if (P.facu === 'conRosa' && noche && dia > (P.facuDia || 0)) { // la noche siguiente, Facundo se da vuelta en la trastienda
+    P.facu = 'convertido'; const Ro = GG.rosa || (GG.rosa = { rep: 0, charlas: 0 }); Ro.estado = 'convertida';
+    P.pasajeros = P.pasajeros.filter(q => q !== 'rosa' && q !== 'facundo'); P.dispuestos = P.dispuestos.filter(q => q !== 'rosa' && q !== 'facundo');
+    if (barrioAct === 'B') { zombisB14(mvdRun); aviso('Un grito desde la pescadería… y después nada'); }
+  }
+  if (n.id === 'facundo') { if (P.facu === 'muerto' || P.facu === 'convertido') vis = false; n.pose = 'herida'; }
+  if (n.id === 'rosa' && E.estado === 'convertida') vis = false;
+  if (n.id === 'gallego') n.pose = E.estado === 'robado' ? 'asustado' : 'parado';
+  if (n.id === 'tano') n.pose = noche ? 'radio' : 'apoyado';
+  return vis;
+}
+// al cargar: Facundo vuelve a donde lo dejaste
+function genteCargada14(R) { const P = R.puerto; if (P && P.facu === 'conRosa') { const n = gente.get('facundo'); if (n) ponerGenteB(n, SITIO_FACU); } }
+// los dos convertidos de la pescadería (una sola vez cada uno: si los mataste, no vuelven)
+function zombisB14(R) {
+  const P = R.puerto; if (barrioAct !== 'B' || !P || P.facu !== 'convertido') return; P.zm = P.zm || [];
+  for (const [id, nid, at] of [['Prosa', 'rosa', 'abuela'], ['Pfacu', 'facundo', 'portuario']]) {
+    if (P.zm.includes(id) || zombis.some(z => z.vivo && z.srcZ === id)) continue;
+    const n = gente.get(nid); const z = spawnEn('normal', n.p.x, n.p.z, { local: 'pescaderia', atuendo: at, _id: id }); if (z) { z.encerrado = 'pescaderia'; if (nid === 'rosa') z.cRemera && z.cRemera.setHex(0x2a6aa8); }
+  }
+}
+function botinB14(b) {
+  if (b === 'nafta') { G_DLG.darNafta(40); if (!G_DLG.tieneMoto()) aviso('⛽ Una lata de nafta (si conseguís la moto del Pocho, le sirve)'); sonido.plata(); return true; }
+  if (b === 'bidon14') { P14().bidon = true; mensaje('¡El bidón de 20 litros!', 'Nafta para la OLIVIA: llevalo a la escollera', false, 2.6); sonido.objetivo(); return true; }
+  return false;
+}
+function usarLancha() {
+  const P = P14(); P.conoce = true;
+  if (!P.llave || !P.bidon) { aviso('La OLIVIA: falta ' + [!P.llave && 'la llave (la tiene el Asador, en el Mercado)', !P.bidon && 'el bidón de nafta (contenedor azul de la terminal)'].filter(Boolean).join(' y ')); sonido.clic(); return; }
+  const t = gente.get('tano'); if (!P.solo && t && t.visible) { abrirDialogo(t); return; }
+  zarparLancha();
+}
+function zarparLancha() { if (estado !== 'jugando' && estado !== 'pausa') return; if (dlgN) cerrarDialogo(true); const P = P14(); if (P.solo) P.pasajeros = []; P.zarpo = true; ganarMVD('lancha'); }
+function textoLancha(R, min) {
+  const P = P14(), GG = R.gente || {}, nom = id => (gente.get(id) || { def: { nombre: id } }).def.nombre;
+  let s = `Solo en MVD: la OLIVIA sale de la escollera rumbo a Colonia, en <b>${min} min</b> (día ${diasDe(R.t)}).`;
+  if (P.solo) s += '<br>Sin el Tano y sin nadie: vos solo con el timón y el río marrón.';
+  else s += '<br>Al timón, el Tano Ferreyra.' + (P.pasajeros.length ? ` Van con vos: <b>${P.pasajeros.map(nom).join(', ')}</b>.` : ' Nadie más quiso venir.');
+  if (P.pasajeros.includes('facundo')) s += '<br>A mitad del río, Facundo tose. Doña Rosa le agarra la mano y no lo suelta.';
+  if ((GG.rosa || {}).estado === 'mentira') s += '<br>En la pescadería, Doña Rosa espera un barco que no va a volver.';
+  if (P.asador === 'muerto') s += '<br>Atrás queda el Mercado del Puerto, en silencio por primera vez.';
+  return s;
+}
+// objetivos de la OLIVIA: una vez que sabés de la lancha (la radio, la libreta o el Tano), el objetivo te lleva paso a paso:
+// el bidón de la terminal → la llave del Asador → el Tano en la escollera. En el Puerto manda siempre; en el barrio, cuando no hay nada más urgente
+guiaExtra = (R, txt, p) => {
+  const P = R.puerto; if (!P || P.zarpo || mvdHeli || (mvdHorda && mvdHorda.vivos > 0)) return null;
+  if (asadorZ && asadorZ.vivo) return { txt: '¡El Asador! Esquivá la cuchilla de costado y hacelo chocar contra una columna', p: null };
+  if (!P.conoce && !P.radio && barrioAct !== 'B') return null;
+  if (barrioAct !== 'B' && p) return null;
+  const B = (x, z) => aMundoB(x, z);
+  if (!P.conoce) return { txt: (barrioAct === 'B' ? 'Buscá la escollera' : 'Andá al Puerto') + ': el Tano Ferreyra sale para Colonia en la OLIVIA', p: B(-43.6, 58) };
+  if (!P.bidon) { const c = mvdB && mvdB.cosas.find(q => q.botin === 'bidon14'); return { txt: 'OLIVIA · Conseguí nafta: el bidón grande está en el contenedor azul de la terminal', p: c ? c.p : B(33, 6.5) }; }
+  if (!P.llave) return { txt: 'OLIVIA · La llave la tiene El Asador, adentro del Mercado del Puerto', p: B(0, 0) };
+  return { txt: P.solo ? 'OLIVIA · Ya tenés nafta y llave: soltá amarras en la escollera' : 'OLIVIA · Ya tenés nafta y llave: hablá con el Tano y zarpá', p: B(-43.6, 58.5) };
+};
+// la escapada por el río: la cámara se queda en la punta de la escollera y la lancha se aleja hacia el amanecer
+function animLancha14(E, dt) {
+  E.t += dt; const L = mvdB && mvdB.lancha; if (!L) { if (E.t > 8.2) mvdEsc = null; return; }
+  if (!E.l0) { E.l0 = L.position.clone(); E.r0 = L.rotation.y; E.abordo = abordoOlivia(); E.humo = 0; if (mvdB.cabos) mvdB.cabos.visible = false; sonido.motor(true, 0.35, 0.6); }
+  const k = Math.min(1, E.t / 8), s = k * k * (3 - 2 * k), a = k * k;
+  L.position.x = E.l0.x + a * 22; L.position.z = E.l0.z + a * 70; L.rotation.y = E.r0 + s * 0.32; L.rotation.z = -s * (1 - s) * 0.25; L.position.y = E.l0.y + Math.sin(E.t * 1.4) * 0.06; L.rotation.x = -0.05 * Math.min(1, E.t);
+  const S = mvdB.LANCHA.sube, pos = new THREE.Vector3(S.x + 0.6 + s * 0.4, PISO_B + 2.3 + s * 4, S.z - 6.5 - s * 3), mira = new THREE.Vector3(L.position.x, L.position.y + 1.2, L.position.z);
+  const dx = mira.x - pos.x, dy = mira.y - pos.y, dz = mira.z - pos.z; camEscV = { pos, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  const LL = [[0, '¡Zarpamos!', 'La OLIVIA tose, escupe humo… y se suelta de la escollera'], [2.8, 'El Puerto se queda atrás', 'El faro, la grúa, la torre del Mercado entre la niebla'], [5.4, 'Rumbo a Colonia', 'El río está limpio. Los finados no nadan']];
+  while (E.msg < LL.length && E.t >= LL[E.msg][0]) { mensaje(LL[E.msg][1], LL[E.msg][2], false); if (E.msg === 1) mundo.fuegos(2); E.msg++; }
+  // el Tano al timón y los que suben, en sus puestos (siguen a la lancha); estela y humo del fuera de borda
+  L.updateMatrixWorld(true);
+  for (const [n, q] of E.abordo) { _v14.set(q.x, q.y, q.z).applyMatrix4(L.matrixWorld); n.p.set(_v14.x, 0, _v14.z); n.y = _v14.y; n.yaw = q.yaw + L.rotation.y; }
+  sonido.motor(true, 0.35 + s * 0.5, 0.6 + s * 0.3);
+  E.humo -= dt; if (E.humo <= 0) { E.humo = 0.05; _v14.set((Math.random() - 0.5) * 1.6, 0, -4.3).applyMatrix4(L.matrixWorld); ef.humoBoca(_v14.x, PISO_B - 1.5, _v14.z, Math.sin(L.rotation.y) * -2, 0.4, Math.cos(L.rotation.y) * -2, 1, 0.6 + s * 0.6); }
+  if (E.t > 8.2) { mvdEsc = null; sonido.motor(false); for (const [n] of E.abordo) n.siempre = false; }
+}
+const _v14 = new THREE.Vector3();
+// quiénes suben a la OLIVIA: el Tano (si no lo encañonaste) y hasta tres pasajeros
+function abordoOlivia() {
+  const P = P14(), out = [], add = (id, q, pose) => { const n = gente.get(id); if (!n) return; n.visible = true; n.siempre = true; n.pose = pose; n.apunta = 0; n.saluda = 0; out.push([n, q]); };
+  if (!P.solo) add('tano', PUESTOS_OLIVIA.timon, 'apoyado');
+  (P.pasajeros || []).slice(0, 3).forEach((id, i) => add(id, PUESTOS_OLIVIA.bancos[i], 'sentada'));
+  return out;
+}
+// ================= v14: LA YUMBO DEL POCHO (moto) =================
+// Física en moto.js; acá: subir/bajar, controles (stick = acelerar/frenar y doblar), cámara con el manubrio, ruido que atrae,
+// nafta y daño, atropellos (con la física de golpes de siempre) y cruzar de barrio con la moto.
+const motoC = { id: 'moto14', tipo: 'moto', p: new THREE.Vector3(), y: 0, abierto: false, visible: true };
+function motoSitioInicial() { const G = LG13(), p = new THREE.Vector3(2.4, 0, -G.p / 2 - 1.6).applyMatrix4(G.M); const q = puntoLibre(p.x, p.z) || [p.x, p.z]; let mej = 0, yaw = 0; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; let d = 0; while (d < 12 && posValida(q[0] - Math.sin(a) * (d + 0.5), q[1] - Math.cos(a) * (d + 0.5))) d += 0.5; if (d > mej) { mej = d; yaw = a; } } return { x: q[0], z: q[1], yaw }; } // mirando a la calle más larga
+// la cosa para subirse vive en el barrio donde está estacionada
+function motoCosa() {
+  for (const L of [mvdA.cosas, mvdB && mvdB.cosas]) if (L) { const i = L.indexOf(motoC); if (i >= 0) L.splice(i, 1); }
+  const M = mvdRun && motoR(); motoV.g.visible = false; if (!M || !modoMVD) return;
+  if (M.x === null) { const s = motoSitioInicial(); M.x = s.x; M.z = s.z; M.yaw = s.yaw; M.barrio = 'A'; }
+  if (M.barrio !== barrioAct) return;
+  motoV.g.visible = true; const y = mvd.pisoEn(M.x, M.z);
+  if (!enMoto) { motoC.p.set(M.x, 0, M.z); motoC.y = y + 1.0; mvd.cosas.push(motoC); motoV.pose(M.x, y, M.z, M.yaw, 0, 0.35, 0, 0, true); }
+}
+function textoMoto() { const M = motoR(); return M.dano >= 100 ? '🏍 La Yumbo está rota (el Pocho la arregla)' : M.nafta <= 0 ? '🏍 La Yumbo: sin nafta' : '🏍 Subirte a la Yumbo · ⛽ ' + Math.round(M.nafta) + '%'; }
+function subirMoto() {
+  const M = motoR();
+  if (M.dano >= 100) { aviso('La Yumbo no da más. Hablá con el Pocho: con 2 de chatarra te la arregla'); sonido.clic(); return; }
+  if (!M.tiene) { M.tiene = true; mensaje('La Yumbo del Pocho', 'Stick: acelerar, frenar y doblar · hace ruido: los finados la oyen', false, 3); }
+  enMoto = true; agachar(false); disparando = false; cargaT = 0;
+  motoM = { x: M.x, z: M.z, y: mvd.pisoEn(M.x, M.z), yaw: M.yaw, v: 0, vx: 0, vz: 0, giro: 0, inc: 0, rodar: 0, nafta: M.nafta, dano: M.dano, derrape: 0 };
+  J.pos.set(motoM.x, motoM.y, motoM.z); J.px = J.pos.x; J.pz = J.pos.z; J.py = J.pos.y; J.yaw = M.yaw; motoYaw0 = M.yaw; motoLook = 0; J.pitch = -0.2;
+  const i = mvd.cosas.indexOf(motoC); if (i >= 0) mvd.cosas.splice(i, 1);
+  document.body.classList.add('en-moto'); mvdCerca = null; interactuarFn = null;
+  if (M.nafta > 0) { sonido.arranque(); setTimeout(() => enMoto && sonido.motor(true, 0, 0), 380); }
+  hudMoto(); guardarMVD();
+}
+function bajarMoto(silencio) {
+  if (!enMoto) return; const M = motoR(), m = motoM; enMoto = false; document.body.classList.remove('en-moto'); sonido.motor(false);
+  M.x = m.x; M.z = m.z; M.yaw = m.yaw; M.nafta = m.nafta; M.dano = m.dano; M.barrio = barrioAct;
+  if (!silencio) { // te bajás para el costado izquierdo (si hay lugar)
+    for (const s of [1, -1, 0]) { const lx = Math.cos(m.yaw) * -0.95 * s, lz = -Math.sin(m.yaw) * -0.95 * s; if (s === 0 || posValida(m.x + lx, m.z + lz, m.y)) { J.pos.x = m.x + lx; J.pos.z = m.z + lz; break; } }
+    J.pos.y = mvd.pisoEn(J.pos.x, J.pos.z); J.px = J.pos.x; J.pz = J.pos.z;
+  }
+  motoM = null; motoRoll = 0; mvdCerca = null; interactuarFn = null; $('hist-usar').classList.add('oculto'); motoCosa(); hudMoto(); if (!silencio) guardarMVD();
+}
+// un paso de física en moto (reemplaza a moverJugador)
+function moverMoto(dt) {
+  const m = motoM; let ac = -joy.y, gi = joy.x;
+  if (teclas.KeyW || teclas.ArrowUp) ac += 1; if (teclas.KeyS || teclas.ArrowDown) ac -= 1; if (teclas.KeyD || teclas.ArrowRight) gi += 1; if (teclas.KeyA || teclas.ArrowLeft) gi -= 1;
+  if (mandoActivo) { /* el mando ya escribe en joy */ }
+  ac = Math.max(-1, Math.min(1, ac)); gi = Math.max(-1, Math.min(1, gi));
+  if (Math.abs(ac) < 0.12) ac = 0; if (Math.abs(gi) < 0.08) gi = 0;
+  const v0 = m.v, choque = pasoMoto(m, { acel: ac, giro: gi }, dt, (x, z, y) => posValida(x, z, y), (x, z, y) => mvd.pisoEn(x, z, y));
+  // la cámara sigue el rumbo; si mirás para el costado, vuelve sola cuando andás
+  motoLook += ((J.yaw - motoYaw0 + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  motoLook *= Math.max(0, 1 - dt * (Math.abs(m.v) > 2 ? 1.6 : 0.2)); J.yaw = m.yaw + motoLook; motoYaw0 = J.yaw;
+  J.pos.x = m.x; J.pos.z = m.z; J.pos.y = m.y; J.mov = 0; motoRoll = m.inc * 0.6;
+  // nafta: gasta más acelerando; sin nafta, rueda hasta frenar
+  if (m.nafta > 0) { m.nafta = Math.max(0, m.nafta - dt * (0.12 + Math.max(0, ac) * 0.42)); if (m.nafta <= 0) { aviso('⛽ ¡Se quedó sin nafta! Conseguí una lata (Aduana, el Gallego, el Pocho)'); sonido.motor(false); } }
+  // choques: rebote, daño a la moto y, si es fuerte, a vos
+  if (choque > 3.2) {
+    const k = Math.min(1, choque / 14); m.dano = Math.min(100, m.dano + (choque - 2.5) * 3.2); shake = Math.max(shake, 0.25 + k * 0.6); vibrar(40 + k * 80); sonido.choqueMoto(0.5 + k);
+    oir(m.x, m.z, 30); if (choque > 8.5) recibirDano((choque - 7.5) * 3, m.x - Math.sin(m.yaw), m.z - Math.cos(m.yaw));
+    if (m.dano >= 100) { aviso('💥 La Yumbo quedó hecha pelota. Bajate y que el Pocho la arregle'); sonido.motor(false); }
+  }
+  // atropellos: lo que entra por delante a más de 3 m/s vuela; la moto pierde velocidad y se golpea un poco
+  const sp = Math.abs(m.v);
+  if (sp > 2.5) {
+    const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), sg = Math.sign(m.v);
+    for (const z of zombis) {
+      if (!z.vivo || z.motoT > tiempo) continue; const dx = z.g.position.x - m.x, dz = z.g.position.z - m.z; if (dx * dx + dz * dz > 4) continue;
+      const del = (dx * fx + dz * fz) * sg, lat = Math.abs(dx * fz - dz * fx), r = 0.45 * (z.esc || 1);
+      if (del < -0.3 || del > 1.15 + r || lat > 0.42 + r) continue;
+      z.motoT = tiempo + 0.6;
+      if (z.T.jefe || (z.esc || 1) > 1.6) { // contra un grandote, la que pierde es la moto
+        m.v = -m.v * 0.3; m.vx *= -0.3; m.vz *= -0.3; m.dano = Math.min(100, m.dano + 14); recibirDano(10, z.g.position.x, z.g.position.z); herir(z, sp * 3, false, { x: fx * sg, y: 0, z: fz * sg }, 1, true); sonido.choqueMoto(1.2); shake = Math.max(shake, 0.8); vibrar(120); break;
+      }
+      const dano = sp * sp * 0.75 + 12; herir(z, dano, false, { x: fx * sg + (Math.random() - 0.5) * 0.4, y: 0.35, z: fz * sg + (Math.random() - 0.5) * 0.4 }, 4 + sp * 0.9, true);
+      m.v *= 0.78; m.vx *= 0.8; m.vz *= 0.8; m.dano = Math.min(100, m.dano + 2.2); shake = Math.max(shake, 0.3); vibrar(35); sonido.golpe ? sonido.golpe() : sonido.choqueMoto(0.5);
+    }
+  }
+  // ruido del motor: lo oyen de lejos (más fuerte acelerando)
+  if ((motoRuidoT -= dt) <= 0 && m.nafta > 0 && m.dano < 100) { motoRuidoT = 0.45; oir(m.x, m.z, 15 + sp * 1.7 + Math.max(0, ac) * 6); }
+  if ((motoSonT -= dt) <= 0) { motoSonT = 0.05; if (m.nafta > 0 && m.dano < 100) sonido.motor(true, Math.min(1, sp / 15.5 + Math.max(0, ac) * 0.15), Math.max(0, ac)); }
+  if ((motoHumoT -= dt) <= 0) { motoHumoT = m.dano > 60 ? 0.08 : 0.25; const bx = m.x + Math.sin(m.yaw) * 0.95 + Math.cos(m.yaw) * 0.15, bz = m.z + Math.cos(m.yaw) * 0.95 - Math.sin(m.yaw) * 0.15; if (m.nafta > 0) ef.humoBoca(bx, m.y + 0.3, bz, Math.sin(m.yaw) * 0.3, 0.2, Math.cos(m.yaw) * 0.3, m.dano > 60 ? 3 : 1, m.dano > 60 ? 1.6 : 0.5); }
+  if (m.derrape > 3 && sp > 7 && (motoAvisoT -= dt) <= 0) { motoAvisoT = 0.25; sonido.derrape ? sonido.derrape() : 0; }
+  hudMotoT -= dt; if (hudMotoT <= 0) { hudMotoT = 0.2; hudMoto(); }
+  void v0;
+}
+const motoBajarC = { id: 'bajar14', tipo: 'bajar', p: new THREE.Vector3() };
+function cercaEnMoto() { if (Math.abs(motoM.v) < 4) for (const c of mvd.cosas) if (c.tipo === 'pasaje' && (c.p.x - J.pos.x) ** 2 + (c.p.z - J.pos.z) ** 2 < 9) return c; return motoBajarC; }
+function hudMoto() {
+  const el = $('moto-hud'); if (!el) return;
+  if (!enMoto) { el.classList.add('oculto'); return; }
+  const m = motoM; el.classList.remove('oculto');
+  el.innerHTML = `<b>${Math.round(Math.abs(m.v) * 3.6)}</b><small>km/h</small><i style="--n:${m.nafta.toFixed(0)}%" class="${m.nafta < 15 ? 'poca' : ''}">⛽</i><i style="--n:${(100 - m.dano).toFixed(0)}%" class="dano ${m.dano > 70 ? 'poca' : ''}">🔧</i>`;
+}
+// dibujado: la moto va donde está la cámara (interpolada), inclinada en la curva, con el manubrio girado
+function dibujarMoto(cx, cy, cz) {
+  if (!enMoto || !motoM) return; const m = motoM;
+  motoV.pose(cx, cy, cz, m.yaw, m.inc, m.giro, m.rodar, Math.abs(m.v), false);
+}
+// ================= v14: EL ASADOR DEL MERCADO (jefe) =================
+// Arena: el ruedo del Mercado con los portones bajos. Fases: 1 cuchillazo (cono en el piso, salís de costado) y embestida (línea; si
+// la errás contra una columna queda mareado); 2 (66 %) brasas en arco con círculo de caída y llama a tres parrilleros; 3 (33 %)
+// prende las parrillas por tandas (humo de aviso 0,9 s) y encadena cuchillazos. Todos los avisos duran 0,8 s o más (justo en táctil).
+function iaAsador(z, p, dt, dist, dx, dz, k, ocupado) {
+  z.golpeT = 9; // sin el golpe genérico: pelea con sus patrones
+  if (cine14) return 'quieto';
+  const f3 = z.fase3, cd = f3 ? 0.78 : 1;
+  if (z.fuegoPend && (z.fuegoPend.t -= dt) <= 0) { for (const q of z.fuegoPend.l) { jfx.fuego(q.x, PISO_B, q.z, 2.1, 4.4, 11); for (let i = 0; i < 6; i++) ef.llama(q.x + (Math.random() - .5) * 2, PISO_B + 0.3, q.z + (Math.random() - .5) * 2); } sonido.fuego(); z.fuegoPend = null; }
+  if (!z.fase2 && k < 0.66 && !ocupado && !(z.cargaT > 0)) { z.fase2 = true; z.prep = z.prepTotal = 1.0; z.accion = 'llamar'; z.llamarTipo = 'parrilleros'; sonido.rugido(0.75); return 'quieto'; }
+  if (!z.fase3 && k < 0.33 && !ocupado && !(z.cargaT > 0)) { z.fase3 = true; z.prep = z.prepTotal = 1.1; z.accion = 'llamar'; z.llamarTipo = 'parrillas'; sonido.rugido(0.6); return 'quieto'; }
+  if (z.fase3 && !z.fuegoPend && (z.fuegoT -= dt) <= 0) { z.fuegoT = 5.6; parrillasFuego(z); }
+  if (z.cargaT > 0) { // embestida por la línea marcada
+    z.cargaT -= dt; const sp = 10 * dt, nx = p.x + z.cdx * sp, nz = p.z + z.cdz * sp;
+    if ((z.llamaT -= dt) <= 0) { z.llamaT = 0.05; ef.impacto(_p.set(p.x, p.y + 0.2, p.z), -z.cdx, -z.cdz, false); }
+    if (dist < 2.5 && !z.pegoC) { z.pegoC = true; z.cargaT = 0; recibirDano(24 * MODO().dano, p.x, p.z); empujarJugador(z.cdx, z.cdz, 2.4); shake = Math.max(shake, 0.9); sonido.golpe(); vibrar(90); aviso('¡Te llevó puesto! Salí de la línea'); return 'quieto'; }
+    if (!libre(nx + z.cdx * 0.8, nz + z.cdz * 0.8, 0.7) || !mvdB.enMercado(nx + z.cdx * 1.2, nz + z.cdz * 1.2)) {
+      z.cargaT = 0; z.aturdido = 2.6; sonido.chapa(); sonido.golpe(); shake = Math.max(shake, 0.6); vibrar(60); ef.impacto(_p.set(p.x + z.cdx, p.y + 2, p.z + z.cdz), -z.cdx, -z.cdz, true); aviso('¡Se la dio contra la columna! Pegale ahora'); return 'quieto';
+    }
+    p.x = nx; p.z = nz; if (z.cargaT <= 0) z.t1 = Math.min(z.t1, 0.8); return 'quieto';
+  }
+  if (!ocupado && z.t1 <= 0) {
+    if (dist < 3.8) { z.asAtk = 'cuchilla'; z.prep = z.prepTotal = f3 ? 0.8 : 0.95; z.accion = 'tirar'; z.cAng = Math.atan2(dx, dz); jfx.cono(p.x, p.y, p.z, z.cAng + Math.PI, 1.9, 4.3, z.prepTotal); z.t1 = 2.0 * cd; if (f3 && !z.combo) z.combo = 1; sonido.swing(); }
+    else if (z.fase2 && dist > 5 && dist < 22 && (z.ultimo !== 'brasas' || Math.random() < 0.3)) { z.asAtk = 'brasas'; z.prep = z.prepTotal = 0.85; z.accion = 'tirar'; z.t1 = 3.4 * cd; z.ultimo = 'brasas'; }
+    else if (dist > 5.5 && dist < 18) { z.asAtk = 'embestida'; z.prep = z.prepTotal = 1.0; z.accion = 'cargaC'; z.cdx = dx / dist; z.cdz = dz / dist; jfx.linea(p.x, p.y, p.z, Math.atan2(-z.cdx, -z.cdz), 15, 2.4, 1.0); sonido.rugido(0.85); z.t1 = 3.8 * cd; z.ultimo = 'embestida'; }
+  }
+  return dist < 3 ? 0.35 : dist > 10 ? 1.3 : 1;
+}
+function ataqueAsador(z, p, dist, dx, dz) {
+  if (z.accion === 'llamar') { llamarAsador(z); return; }
+  const a = z.asAtk; z.asAtk = null;
+  if (a === 'cuchilla') {
+    z.ataque = 0.45; sonido.swing(); const d = Math.hypot(dx, dz) || 1;
+    if (estado === 'jugando' && d < 4.4 && Math.abs(_ang(Math.atan2(dx, dz) - z.cAng)) < 1.0) { recibirDano(26 * MODO().dano, p.x, p.z); empujarJugador(dx / d, dz / d, 1.8); shake = Math.max(shake, 0.7); sonido.golpe(); vibrar(80); aviso('¡Cuchillazo! Salí de costado'); }
+    else { const m = manoJefe(z, 1); ef.impacto(_p.set(m.x, PISO_B + 0.1, m.z), 0, 0, 'metal', 0.5, PISO_B); sonido.chapa(); }
+    if (z.combo === 1) { z.combo = 2; z.t1 = 0.35; } else z.combo = 0;
+  } else if (a === 'brasas') {
+    z.ataque = 0.4; const m = manoJefe(z, 1), n = z.fase3 ? 4 : 3, d = dist || 1, px = -dz / d, pz = dx / d;
+    for (let i = 0; i < n; i++) { const off = i === 0 ? 0 : (i % 2 ? 1 : -1) * (i > 2 ? 5.4 : 2.9); _p.set(m.x, m.y + 0.4, m.z); _fin.set(J.pos.x + px * off + (Math.random() - .5) * 0.8, J.pos.y, J.pos.z + pz * off + (Math.random() - .5) * 0.8); ef.lanzar('bengala', _p, _fin, 1.15 + d / 40 + i * 0.08, 14, 2.0, J.pos.y); }
+    sonido.fuego(); sonido.tiraPiedra();
+  } else if (a === 'embestida') { z.cargaT = 1.6; z.pegoC = false; z.llamaT = 0; }
+}
+function llamarAsador(z) {
+  z.ataque = 0.5; const P = mvdB.parrillas;
+  if (z.llamarTipo === 'parrilleros') {
+    mensaje('¡Vengan, muchachos!', 'El Asador llamó a los parrilleros', true); sonido.rugido(0.9);
+    const ord = P.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+    for (const q of ord) { const pt = puntoLibre(q.p.x, q.p.z); if (!pt) continue; const o = spawnEn('normal', pt[0], pt[1], { atuendo: 'cocinero', alerta: 9 }); if (o) { o.despierto = true; o.tirado = false; o.alerta = 9; o.velMult = 1; } }
+  } else if (z.llamarTipo === 'parrillas') { mensaje('¡Prendió las parrillas!', 'No te quedes contra los puestos', true); z.fuegoT = 0; }
+  else sonido.rugido(0.8);
+}
+function parrillasFuego(z) { // humo de aviso en una tanda de parrillas; a los 0,9 s, fuego en el piso frente a cada una
+  z.tanda = (z.tanda || 0) + 1; const l = mvdB.parrillas.filter((q, i) => i % 2 === z.tanda % 2).slice(0, 4).map(q => ({ x: q.p.x, z: q.p.z }));
+  for (const q of l) ef.humoColor(q.x, PISO_B + 0.6, q.z, 8, 0.35, 0.3, 0.28, 1.4);
+  z.fuegoPend = { t: 0.9, l }; sonido.mecha ? sonido.mecha() : sonido.fuego();
+}
+// la entrada: se bajan los portones, la cámara lo encuentra en el Palenquito, prende todo y ruge
+function empezarAsador() {
+  if (enMoto) bajarMoto();
+  const M = mvdB.mercado, P0 = mvdB.parrillas[0].p;
+  for (let i = zombis.length - 1; i >= 0; i--) { const o = zombis[i]; if (o.vivo && mvdB.enMercado(o.g.position.x, o.g.position.z)) quitarZombi(i); }
+  const q0 = puntoLibre(P0.x + (M.cx - P0.x) * 0.42, P0.z + (M.cz - P0.z) * 0.42) || [M.cx - 5, M.cz - 2]; // sale del Palenquito al ruedo
+  const z = spawnEn('asador', q0[0], q0[1], { alerta: 9 }); if (!z) return;
+  z.vida = z.vidaMax = TIPOS.asador.vida * MODO().vida; z.sube = false; z.encerrado = null; z.tirado = false; z.despierto = true; z.alerta = 99; z.velMult = 1; z.fijoMVD = false;
+  initJefe(z); z.fuegoT = 2.5; z.combo = 0; z.fuegoPend = null; z.g.rotation.y = Math.atan2(J.pos.x - q0[0], J.pos.z - q0[1]);
+  asadorZ = z; jefe = z; $('jefe').classList.remove('oculto'); $('jefe-nombre').textContent = TIPOS.asador.nombre; hudJefe(true);
+  mvdB.rejasCerrar(true); sonido.portazo(); vibrar([60, 40, 60]); disparando = false; soltarControles();
+  const dx = J.pos.x - q0[0], dz = J.pos.z - q0[1], d = Math.hypot(dx, dz) || 1;
+  cine14 = { t: 0, ev: 0, dx: dx / d, dz: dz / d }; $('franjas').classList.add('on'); void M;
+}
+function simAsador14(R, dt) {
+  const P = P14(); if (!mvdB) return;
+  if (cine14) {
+    const c = cine14, z = asadorZ; c.t += dt; if (!z) { cine14 = null; camEscV = null; return; }
+    const k = Math.min(1, c.t / 3.6), s = k * k * (3 - 2 * k), zp = z.g.position, h = 1.7 * z.esc;
+    const pos = new THREE.Vector3(zp.x + c.dx * (7.5 - s * 2.6) - c.dz * (1.6 - s * 1.2), zp.y + 1.3 + s * 0.9, zp.z + c.dz * (7.5 - s * 2.6) + c.dx * (1.6 - s * 1.2));
+    const mx = zp.x - pos.x, my = zp.y + h * (0.75 + s * 0.15) - pos.y, mz = zp.z - pos.z; camEscV = { pos, yaw: Math.atan2(-mx, -mz), pitch: Math.atan2(my, Math.hypot(mx, mz)) };
+    if (c.ev === 0 && c.t > 0.9) { c.ev = 1; for (const q of mvdB.parrillas) for (let i = 0; i < 5; i++) ef.llama(q.p.x + (Math.random() - .5) * 2, PISO_B + 0.9, q.p.z + (Math.random() - .5)); sonido.fuego(); z.prep = z.prepTotal = 1.0; z.accion = 'llamar'; z.llamarTipo = 'entrada'; shake = 0.5; }
+    if (c.ev === 1 && c.t > 1.5) { c.ev = 2; presentarJefe('asador'); }
+    if (c.t >= 3.6) { cine14 = null; camEscV = null; $('franjas').classList.remove('on'); J.yaw = Math.atan2(-(zp.x - J.pos.x), -(zp.z - J.pos.z)); J.pitch = 0.05; z.t1 = 1.2; }
+    return;
+  }
+  if (P.asador !== 'vivo' || asadorZ) return;
+  const M = mvdB.mercado;
+  if (mvdB.enMercado(J.pos.x, J.pos.z) && (J.pos.x - M.cx) ** 2 + (J.pos.z - M.cz) ** 2 < 12.5 * 12.5) empezarAsador();
+}
+function asadorMuerto(z) {
+  const P = P14(); P.asador = 'muerto'; P.llave = true; P.conoce = true; asadorZ = null; cine14 = null;
+  if (mvdB) mvdB.rejasCerrar(false);
+  setTimeout(() => {
+    pesos += 250; J.vidaMax += 20; J.vida = J.vidaMax; const nueva = !tiene.has('hacha'); tiene.add('hacha'); armarBarra();
+    mensaje('¡La llave de la OLIVIA!', '+$250 · ' + (nueva ? 'Hacha de leña · ' : '') + '+20 de vida máxima · se abren los portones', false, 3.4); sonido.objetivo(); guardarMVD(); hud();
+  }, 1700);
+}
+function asadorReset() { if (asadorZ && jefe === asadorZ) { jefe = null; $('jefe').classList.add('oculto'); } asadorZ = null; if (cine14) { cine14 = null; camEscV = null; $('franjas').classList.remove('on'); } if (mvdB) mvdB.rejasCerrar(false); }
+cruceBloqueado = () => { if (asadorZ && asadorZ.vivo) { aviso('Los portones están cerrados: primero el Asador'); return true; } return false; };
 window.__rz = { mvdX: { gente, abrirDialogo: id => abrirDialogo(gente.get(id)), get dlg() { return dlgN ? dlgN.id : null; }, elegirDlg: i => { const b = $('dlg-ops').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, posValida: (x, z) => posValida(x, z), darPesos(n) { pesos += n; }, get pesos() { return pesos; }, matarPlaza() { if (mvdPlaza) for (const z of mvdPlaza) if (z.vivo) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, matarLocal(id) { for (const z of zombis.slice()) if (z.vivo && z.deLocal === id) herir(z, 9999, true, { x: 1, y: 0, z: 0 }, 1); }, get esc() { return !!mvdEsc; }, teclas, get estado() { return estado; }, get run() { return mvdRun; }, get modo() { return modoMVD; }, jugar: jugarMVD, usar: usarMVD, guardar: guardarMVD, mvd, get cerca() { return mvdCerca ? mvdCerca.id : null; }, setT(t) { mvdRun.t = t; }, saltarIntro() { terminarIntro(); }, get intro() { return !!mvdIntro; }, get guia() { return mvdRun && mvdRun.guia; }, perfil: () => perfilMVD(),
+    v14: { get P() { return P14(); }, get moto() { return motoR(); }, get mm() { return motoM; }, get asador() { return asadorZ; }, get cine() { return !!cine14; }, vidaAsador(k) { if (asadorZ) { asadorZ.vida = asadorZ.vidaMax * k; hudJefe(); } }, matarAsador() { if (asadorZ) herir(asadorZ, 1e6, true, { x: 1, y: 0, z: 0 }, 1); }, joy, spawnZ(t, x, z) { return !!spawnEn(t || 'normal', x, z, { alerta: 0 }); }, get bajas() { return bajas; }, cam(x, y, z, yaw, pitch) { camEscV = x === undefined ? null : { pos: new THREE.Vector3(x, y, z), yaw, pitch }; }, get enMoto() { return enMoto; }, subir: () => subirMoto(), bajar: () => bajarMoto(), cruzar: d => cruzarBarrio(d), get barrio() { return barrioAct; }, get cruce() { return !!mvdCruce; }, get B() { return mvdB; }, get A() { return mvdA; }, get mvd() { return mvd; },
+      ir(x, z, yaw) { const p = mvd.aMundo(x, z); J.pos.x = p.x; J.pos.z = p.z; J.pos.y = mvd.pisoEn(p.x, p.z); if (yaw !== undefined) J.yaw = yaw; J.pitch = 0; return [p.x, p.z]; },
+      vivos: () => zombis.filter(z => z.vivo).length, cols: () => mundo.colisiones.length, ropa: () => zombis.filter(z => z.vivo).map(z => z.atuendo || (z.at && z.at.atuendo) || '?'), run: () => mvdRun },
     v13: { abrir: k => abrirRefugio(k), dormir, zRaw: () => zombis, get horda() { return mvdHorda && { n: mvdHorda.n, salieron: mvdHorda.salieron, vivos: mvdHorda.vivos, rota: !!mvdHorda.rota, obj: OBJ.activo, hp: mvdRun.ref.barrHP }; }, get heli() { return mvdHeli && { fase: mvdHeli.fase, t: mvdHeli.t }; },
       agachar, get agachK() { return agachK; }, get ruido() { return ruidoJ; }, get noche() { return mvdNocheT; }, get oscuro() { return CLIMA.oscuro; }, get obj() { return $('mvd-obj').textContent; }, objetivo: () => objetivoHistoria(mvdRun).txt,
       ofertas: () => [...$('tq-ofertas').children].map(b => ({ t: b.textContent, ok: !b.disabled })), elegir: i => { const b = $('tq-ofertas').children[i]; if (b && !b.disabled) b.click(); return b ? b.textContent : null; }, cerrar: () => { tqC = null; refAbierto = null; seguir(); }, get linea() { return $('tq-linea').textContent; },
@@ -4698,5 +5114,5 @@ window.__rz = { mvdX: { gente, abrirDialogo: id => abrirDialogo(gente.get(id)), 
     scene.traverseVisible(o => { if (!(o.isMesh || o.isPoints || o.isSprite || o.isLine)) return; if (o.isInstancedMesh && o.count === 0) return; if (o.frustumCulled && o.geometry && !(o.geometry.boundingSphere || o.geometry.computeBoundingSphere(), fr.intersectsObject(o))) return;
       const m = o.material, p = new THREE.Vector3(); o.getWorldPosition(p); out.push([o.type + (o.isInstancedMesh ? o.count : ''), m.type, o.geometry.attributes.position.count, [Math.round(p.x), Math.round(p.y), Math.round(p.z)], m.color ? m.color.getHexString() : '', m.size || 0, m.blending, !!m.map, o.name || (o.parent && o.parent.name) || '']); });
     return out; },
-  info: () => ({ calls: medidas.ultCalls, tris: medidas.ultTris, geos: renderer.info.memory.geometries, texs: renderer.info.memory.textures, progs: renderer.info.programs.length })
+  escena: () => scene, info: () => ({ calls: medidas.ultCalls, tris: medidas.ultTris, geos: renderer.info.memory.geometries, texs: renderer.info.memory.textures, progs: renderer.info.programs.length })
 };

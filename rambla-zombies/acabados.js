@@ -20,7 +20,13 @@ export const ACABADO = {
   policlinica: { piso: ['lino', 0xb8c4c0, 0xaebab6], pared: 0xdce8e4, zocalo: [0x5a9a8a, 1.2], moldura: 0x3a7a6a, desgaste: 0.75 },
   boliche:     { piso: ['damero', 0xbcac92, 0x2a2420], pared: 0x8a3a2a, zocalo: [0x3a2418, 1.1, 'madera'], moldura: 0x2a180e, desgaste: 0.6 },
   ferreteria:  { piso: ['cemento', 0x7a7468, 0x6a645a], pared: 0xd8c8a0, zocalo: [0x6a5a3a, 1.0], moldura: 0x4a3e28, desgaste: 0.5 },
-  garaje:      { piso: ['cemento', 0x5c5a54, 0x4c4a44], pared: 0x8a8478, zocalo: [0x3a3a38, 1.0], moldura: 0x2a2a28, desgaste: 0.65 }
+  garaje:      { piso: ['cemento', 0x5c5a54, 0x4c4a44], pared: 0x8a8478, zocalo: [0x3a3a38, 1.0], moldura: 0x2a2a28, desgaste: 0.65 },
+  // v14 · el Puerto
+  gallego:     { piso: ['damero', 0xd8ccb4, 0x2a3a2e], pared: 0xe8d8b0, zocalo: [0x2a5a3a, 1.3, 'madera'], moldura: 0x1a3a26, desgaste: 0.55 },
+  pescaderia:  { piso: ['calcarea', 0xd8dcd8, 0x4a7a9a], pared: 0xeef4f4, zocalo: [0x6ab0c8, 1.6, 'azulejo'], moldura: 0x2a6a8a, desgaste: 0.6 },
+  recuerdos:   { piso: ['madera', 0x8a6040, 0x74502e], pared: 0xf0e0c8, zocalo: [0xa83a2a, 0.9], moldura: 0x6a2418, desgaste: 0.4 },
+  aduana:      { piso: ['calcarea', 0xc8bca0, 0x6a3a2a], pared: 0xd8d4c4, zocalo: [0x5a4a3a, 1.2, 'madera'], moldura: 0x3a2e22, desgaste: 0.5 },
+  camara:      { piso: ['cemento', 0x9aa0a0, 0x8a9090], pared: 0xd8e0e0, zocalo: [0xb8c4c4, 2.2, 'azulejo'], moldura: 0x8a9898, desgaste: 0.35, sinCielo: true }
 };
 
 function pint(g, hex, k = 1) { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex).multiplyScalar(k), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }

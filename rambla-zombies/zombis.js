@@ -33,6 +33,7 @@ export const TIPOS = {
   surfista: { nombre: 'Surfista de la Brava', vida: 42, vel: 4.5, escala: 0.96, dano: 8, puntos: 170, alcance: 1.2, prep: 0.28, hit: HIT_PARADO },
   hincha: { nombre: 'Hincha', vida: 62, vel: 1.95, escala: 1, dano: 8, puntos: 120, alcance: 1.25, prep: 0.42, hit: HIT_PARADO },
   cuidacoches: { nombre: 'El Cuidacoches', vida: 2600, vel: 1.3, escala: 2.05, dano: 22, puntos: 3200, alcance: 2.3, prep: 0.7, hit: HIT_PARADO, jefe: true },
+  asador: { nombre: 'El Asador del Mercado', vida: 2900, vel: 1.3, escala: 2.45, dano: 26, puntos: 5000, alcance: 2.6, prep: 0.8, hit: HIT_PARADO, jefe: true }, // v14
   tablado: { nombre: 'Don Tablado', vida: 5600, vel: 1.2, escala: 2.5, dano: 28, puntos: 6500, alcance: 2.8, prep: 0.75, hit: HIT_PARADO, jefe: true }
 };
 
@@ -153,6 +154,25 @@ const DET = [
   ...[-1, 1].map(sx => ['caja', 'cab', [sx * 0.058, 0.04, 0.143], [0.05, 0.05, 0.01], [0, sx * 0.35, 0.785], 'negro', 'murga', 'c']),
   ['esfera', 'mano0', [0, 0, 0], [0.17, 0.2, 0.15], [0, 0, 0], 'blanco', 'murga', 'b0'],
   ['esfera', 'mano1', [0, 0, 0], [0.17, 0.2, 0.15], [0, 0, 0], 'blanco', 'murga', 'b1'],
+  // v14 · El Asador: boina, delantal de cuero quemado, cuchilla de carnicero, parrilla de escudo, brasas en la espalda y la llave de la lancha en el cinto
+  ['cilindro', 'cab', [0, 0.155, -0.01], [0.3, 0.045, 0.3], [0.12, 0, 0.08], 'negro', 'asador', 'c'],
+  ['esfera', 'cab', [0.01, 0.185, -0.02], [0.05, 0.035, 0.05], [0, 0, 0], 'negro', 'asador', 'c'],
+  ['caja', 'torso', [0, 0.0, 0.165], [0.5, 0.62, 0.025], [0, 0, 0], 'cuero', 'asador', null],
+  ['caja', 'cadera', [0, -0.22, 0.16], [0.46, 0.46, 0.025], [0, 0, 0], 'cuero', 'asador', null],
+  ['caja', 'torso', [-0.11, 0.1, 0.18], [0.12, 0.09, 0.01], [0, 0, 0.5], 'negro', 'asador', null],
+  ['caja', 'torso', [0.13, -0.15, 0.18], [0.09, 0.13, 0.01], [0, 0, -0.3], 'negro', 'asador', null],
+  ['caja', 'cadera', [-0.1, -0.3, 0.175], [0.1, 0.08, 0.01], [0, 0, 0.7], 'negro', 'asador', null],
+  ...[-0.13, 0.13].map(x => ['caja', 'torso', [x, 0.18, 0.0], [0.035, 0.03, 0.36], [0, 0, 0], 'cuero', 'asador', null]),
+  ['caja', 'mano1', [0, -0.07, 0.02], [0.05, 0.16, 0.05], [0, 0, 0], 'madera', 'asador', 'b1'],
+  ['caja', 'mano1', [0, -0.36, 0.07], [0.02, 0.42, 0.2], [0, 0, 0], 'metal', 'asador', 'b1'],
+  ['caja', 'mano1', [0, -0.36, 0.175], [0.025, 0.42, 0.02], [0, 0, 0], 'plata', 'asador', 'b1'],
+  ['caja', 'mano1', [0, -0.18, 0.13], [0.024, 0.04, 0.04], [0, 0, 0], 'sangre', 'asador', 'b1'],
+  ...[-0.15, -0.05, 0.05, 0.15, 0.25, 0.35].map(z => ['caja', 'mano0', [0.02, -0.2, z], [0.018, 0.55, 0.018], [0, 0, 0], 'negro', 'asador', 'b0']),
+  ...[-0.47, -0.2, 0.07].map(y => ['caja', 'mano0', [0.02, y, 0.1], [0.024, 0.024, 0.53], [0, 0, 0], 'negro', 'asador', 'b0']),
+  ['caja', 'mano0', [0.02, 0.0, -0.03], [0.03, 0.05, 0.12], [0, 0, 0], 'madera', 'asador', 'b0'],
+  ...[[-0.12, 0.12, 'rojo'], [0.1, 0.2, 'naranja'], [0.02, -0.05, 'rojo'], [0.14, -0.1, 'naranja'], [-0.08, -0.16, 'rojo'], [-0.15, 0.0, 'naranja']].map(([x, y, c], i) => ['caja', 'torso', [x, y, -0.205], [0.075, 0.06, 0.03], [0, 0, i * 0.7], c, 'asador', null]),
+  ['caja', 'cadera', [0.21, -0.06, 0.1], [0.02, 0.09, 0.035], [0, 0, 0.2], 'oro', 'asador', null],
+  ['toro', 'cadera', [0.2, 0.0, 0.1], [0.035, 0.035, 0.035], [1.57, 0, 0], 'oro', 'asador', null],
   // el Gritón: ondas de sonido al gritar (se dibujan aparte, aditivas)
   ['onda', 'cabeza', [0, 0.05, 0.22], [1, 1, 1], [0, 0, 0], 'onda', null, 'c'],
   ['onda', 'cabeza', [0, 0.05, 0.22], [1, 1, 1], [0, 0, 0], 'onda', null, 'c'],
@@ -181,7 +201,7 @@ const DET = [
 ];
 const GORE_FLAGS = ['munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 const DET_N = {}; for (const r of DET) DET_N[r[0]] = (DET_N[r[0]] || 0) + 1;
-const FLAGS = ['pena', 'nac', 'cinto', 'gorra', 'barba', 'lentes', 'bufanda', 'cadena', 'mochila', 'termo', 'costillas', 'tajo', 'venda', 'chaleco', 'traje', 'corbata', 'rocas', 'garrafa', 'bultos', 'pesca', 'garrafas', 'garrafaMano', 'barra', 'bengala2', 'tambor', 'murga', ...ARTE_FLAGS, 'munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
+const FLAGS = ['pena', 'nac', 'cinto', 'gorra', 'barba', 'lentes', 'bufanda', 'cadena', 'mochila', 'termo', 'costillas', 'tajo', 'venda', 'chaleco', 'traje', 'corbata', 'rocas', 'garrafa', 'bultos', 'pesca', 'garrafas', 'garrafaMano', 'barra', 'bengala2', 'tambor', 'murga', 'asador', ...ARTE_FLAGS, 'munB0', 'munB1', 'munP0', 'munP1', 'munC', 'hT1', 'hT2', 'hT3', 'hP0', 'hP1', 'hB0', 'hB1', 'ojoCol', 'faldon'];
 
 
 // ===== v9.2: cuerpos esculpidos. Tornos (LatheGeometry, misma uv que las cápsulas → el atlas de ropa sigue andando) con perfil anatómico
@@ -449,6 +469,7 @@ export function prepararZombi(z, tipo) {
   if (tipo === 'bengala') { z.cPiel.setHex(0xb0b48a); z.cRemera.setHex(0xe0b818); z.cPant.setHex(0x161618); z.cZapato.setHex(0xd8d8d8); z.torso.scale.set(1.12, 1.05, 1.0); }
   if (tipo === 'lubolo') { z.cPiel.setHex(0x6a5038); z.cRemera.setHex(0x6a5038); z.cPant.setHex(0xe8e8e0); z.cPelo.setHex(0x0a0806); z.torso.scale.set(1.3, 1.08, 1.12); }
   if (tipo === 'tablado') { z.cPiel.setHex(0xe8e4dc); z.cRemera.setHex(0x8a1a8a); z.cPant.setHex(0x2a1a6a); z.cPelo.setHex(0x0a0a0a); z.torso.scale.set(1.0, 1.12, 0.95); z.cOjo.setHex(0xff40c0).multiplyScalar(1.3); }
+  if (tipo === 'asador') { z.cPiel.setHex(0x9a7058); z.cRemera.setHex(0xb8ac94); z.cPant.setHex(0x26262a); z.cPelo.setHex(0x161210); z.cZapato.setHex(0x1a1410); z.torso.scale.set(1.38, 1.08, 1.3); z.encorva = 0.62; z.cOjo.setHex(0xff8a20).multiplyScalar(1.4); }
   if (tipo === 'surfista') { z.cPiel.setHex(0xa89a70); z.cRemera.setHex(0x14181c); z.cPant.setHex(0x14181c); z.cPelo.setHex(0xd8b860); z.pelo.scale.setScalar(1); }
   if (tipo === 'murguista') { z.cPiel.setHex(0xd8d4c8); z.cRemera.setHex(elegir([0x6a1a8a, 0x1a6a8a, 0x8a1a3a])); z.cPant.setHex(0x1a1a3a); }
   if (tipo === 'cuidacoches') { z.cPiel.setHex(0xa8a87a); z.cRemera.setHex(0x5a5a60); z.cPant.setHex(0x2a3040); z.torso.scale.set(1.15, 1.05, 1.1); }
@@ -492,6 +513,7 @@ export function prepararZombi(z, tipo) {
     if (tipo === 'surfista') { F.lentes = r() < 0.4; F.tajo = r() < 0.5; F.costillas = r() < 0.3; z.cAcc1.setHex(0x20b0c0); z.cAcc2.setHex(0x14181c); }
     if (tipo === 'hincha') { const pe = z.hinchaDe !== 'nac'; F.pena = pe; F.nac = !pe; z.cRemera.setHex(pe ? 0xe0b818 : 0xe6e6ea); z.cRasgon.copy(z.cRemera).multiplyScalar(0.45); z.cAcc1.setHex(pe ? 0x121212 : 0x1a3a9a); F.bufanda = true; F.tajo = r() < 0.6; F.cinto = r() < 0.4; F.barra = pe && !!z.lider; F.gorra = !F.barra && r() < 0.3; if (F.gorra || F.barra) z.pelo.scale.setScalar(0.001); }
     if (tipo === 'cuidacoches') { F.chaleco = true; F.gorra = true; F.cinto = true; F.tajo = true; F.barba = true; z.cAcc1.setHex(0x2a2a2a); z.cAcc2.setHex(0xff7a10); z.pelo.scale.setScalar(0.001); }
+    if (tipo === 'asador') { F.asador = true; F.tajo = true; F.barba = true; F.costillas = true; F.cinto = true; z.pelo.scale.setScalar(0.001); }
     if (tipo === 'tablado') { F.murga = true; F.tajo = true; z.cAcc1.setHex(0xf0c020); z.cAcc2.setHex(0x1a8a9a); z.pelo.scale.setScalar(0.001); }
   }
   const mangaLarga = Math.random() < 0.4;
@@ -502,6 +524,7 @@ export function prepararZombi(z, tipo) {
   else if (tipo === 'tanque' || tipo === 'patovica' || tipo === 'garrafero' || tipo === 'cuidacoches') z.g.scale.set(z.esc * 1.12, z.esc, z.esc * 1.05);
   else if (tipo === 'lubolo') z.g.scale.set(z.esc * 1.1, z.esc, z.esc * 1.08);
   else if (tipo === 'tablado') z.g.scale.set(z.esc * 0.9, z.esc * 1.04, z.esc * 0.9);
+  else if (tipo === 'asador') z.g.scale.set(z.esc * 1.16, z.esc, z.esc * 1.12);
   else z.g.scale.setScalar(z.esc);
   z.fatiga = Math.random() < 0.5 ? 1 : -1;
   vestirZombi(z, tipo);

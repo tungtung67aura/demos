@@ -199,6 +199,81 @@ export function dialogo(n, G) {
       } });
       break;
     }
+    // ================= v14 · el Puerto =================
+    case 'gallego': { // el único bar abierto: acá la plata todavía vale. Robarle tiene precio: el Tano se entera
+      const P = G.P;
+      if (E.estado === 'robado') { linea = uno(['Fuera de mi bar, sinvergüenza. Ya le conté al Tano lo que sos.', 'No te sirvo ni agua. Andá a pedirle al Rulo.']); fin('Me voy.'); break; }
+      linea = P.asador === 'muerto' ? uno(['¡El que bajó al Rulo! Pasá, hombre, que acá sos de la casa.', 'Todavía no lo creo. El Mercado en silencio… da hasta pena.'])
+        : G.noche ? 'Pasá, pasá y trabá. De noche los del Mercado salen a dar vueltas. Y ese… ese no duerme nunca.'
+        : E.charlas ? uno(['¿Qué te sirvo?', 'Mientras haya café, hay bar. Así de simple.']) : 'Bienvenido al único bar abierto del Puerto. Manolo, para servirle. Acá se paga, ¿eh? Para mí la plata todavía vale: algún día esto se termina.';
+      op.push({ t: 'Café con caña: +35 ❤', nota: '$15', no: G.pesos() < 15, f: () => { G.gastar(15); G.curar(35); return 'Café de verdad, del que guardé. Y la caña es de Paysandú. Así se aguanta cualquier cosa.'; } });
+      op.push({ t: 'Nafta del grupo electrógeno (moto)', nota: '$30', no: G.pesos() < 30 || !G.tieneMoto(), f: () => { G.gastar(30); G.darNafta(60); return 'Media lata. Si es para la moto del Pocho, no la aceleres en el Mercado, que el ruido lo despierta.'; } });
+      op.push({ t: 'Cartuchos y balas', nota: '$50', no: G.pesos() < 50, f: () => { G.gastar(50); G.darBalas(3); return 'Eran del sereno de la Aduana. Él ya no los precisa, pobre.'; } });
+      if (!E.rulo) op.push({ t: '¿Qué pasó en el Mercado?', f: () => { E.rulo = true; G.revelar('asador'); return 'El Rulo, el parrillero del Palenquito. Grande como un ropero, y ahora… peor. Lo vi por la ventana. Escuchá: cuando levanta la cuchilla, salí de costado, no para atrás. Cuando junta brasas, mirá el piso, que se ve dónde caen. Y si lo apurás, prende las parrillas: no te quedes contra los puestos. La llave de la lancha del Tano la tiene colgada del delantal.'; } });
+      if (P.asador === 'muerto' && !E.ronda) op.push({ t: '🍷 La ronda de la casa', f: () => { E.ronda = true; E.rep += 2; G.curar(200); G.darLanz('molotov', 2); return 'Por el Rulo, que en paz descanse, y por vos. Llevate dos de estas: son de orujo y arden lindo.'; } });
+      if (P.conoce && !E.lancha) op.push({ t: '¿Te venís en la lancha del Tano?', f: () => { if (E.rep >= 2 || P.asador === 'muerto') { E.lancha = true; G.anotar('gallego'); return 'Cuarenta años detrás de esta barra… Ta. Si el Tano zarpa, cierro y voy. Avisame.'; } return 'Yo no me voy, hombre. ¿Quién atiende el bar? Hacete cliente y lo hablamos.'; } });
+      op.push({ t: 'Dame la recaudación', f: () => {
+        E.estado = 'robado'; E.rep = -5; P.robo = true;
+        if (G.armaGrande()) { G.darPlata(90); return 'Tomá, tomá… (le tiemblan las manos) Noventa pesos. El Tano se va a enterar de esto, que es mi compadre.'; }
+        G.curar(-12); return '¿Con eso me venís a asaltar? (te parte una botella en el hombro) ¡Fuera de mi bar!';
+      } });
+      fin(); break;
+    }
+    case 'rosa': { // la abuela: busca al nieto, y lo que le digas cambia quién sube a la lancha
+      const P = G.P;
+      if (!E.estado) {
+        linea = 'Ay, gracias a Dios, una cara viva. Mi nieto Facundo trabaja de estibador en la terminal. El martes salió a trabajar y no volvió. Su padre decía que en la terminal hay una garita… ¿Me lo buscás? Tengo el chaleco salvavidas de mi finado, te lo doy.';
+        op.push({ t: '📜 Lo voy a buscar', f: () => { E.estado = 'buscando'; G.revelar('garita'); G.aviso('Misión: buscar a Facundo (la garita de la terminal)'); return 'Que Dios te acompañe. Pasando la grúa, el portón de alambre. Decile que la abuela lo espera.'; } });
+        fin('Ahora no puedo.'); break;
+      }
+      if (E.estado === 'buscando') {
+        if (P.facu === 'muerto' && P.casco) {
+          linea = '¿Lo encontraste? Tenés cara de… Decime. Decime la verdad.';
+          op.push({ t: 'Decirle la verdad (darle el casco)', f: () => { E.estado = 'verdad'; P.casco = false; E.rep += 2; G.blindaje(60); G.anotar('rosa'); return '(Abraza el casco amarillo un rato largo.) Gracias por no dejarlo así. Tomá el chaleco. Ya no me queda nada acá: si el Tano zarpa, me voy con ustedes.'; } });
+          op.push({ t: 'Mentirle: «se fue en un barco»', f: () => { E.estado = 'mentira'; P.casco = false; G.darPlata(60); return '¿En un barco? ¡Ese gurí! Siempre quiso conocer Buenos Aires… Tomá, para vos. Yo me quedo: cuando vuelva, tiene que encontrarme acá.'; } });
+          break;
+        }
+        linea = uno(['¿Y? ¿Alguna noticia de Facundo?', 'La garita de la terminal, m\'hijo. Pasando la grúa.']); fin('Sigo buscando.'); break;
+      }
+      if (E.estado === 'conFacu') {
+        linea = P.facu === 'conRosa' ? uno(['Está con fiebre, pero está acá. Gracias, gracias.', 'Lo tengo en la trastienda. No lo dejo solo ni un minuto.']) : '…';
+        if (!E.chaleco) op.push({ t: 'El chaleco que me prometió', f: () => { E.chaleco = true; G.blindaje(60); return 'Tomá. Era de mi finado. Y si el Tano tiene lugar… nos vamos los dos.'; } });
+        if (!E.verdad) op.push({ t: 'Decirle que lo mordieron', f: () => { E.verdad = true; return 'Ya sé. ¿Te pensás que soy ciega? Pero es mi nieto. Si llega la noche… ya veré. Vos andá tranquilo.'; } });
+        fin(); break;
+      }
+      if (E.estado === 'verdad') { linea = uno(['Tengo el bolso listo. Cuando el Tano diga.', 'Facundo hubiera querido que me vaya. Eso me digo.']); fin(); break; }
+      linea = uno(['Lo espero acá. Ese gurí siempre vuelve.', '¿Viste algún barco? Facundo se fue en uno, ¿sabías?']); fin(); break;
+    }
+    case 'facundo': { // el nieto, mordido, escondido detrás de la garita: no hay buena opción, hay la tuya
+      const P = G.P;
+      if (P.facu === 'conRosa') { linea = G.noche ? '(Tiembla, con los ojos cerrados.) Andá… andá con ella. No me dejes solo con ella.' : uno(['La abuela me hizo caldo. Hacía años que no… gracias.', 'Si el Tano sale, que sea antes de la noche. Por las dudas.']); fin(); break; }
+      linea = E.charlas ? 'Seguís acá… Me arde todo. Decidite, por favor.' : 'No… no te acerques mucho. Me mordió uno en el contenedor azul. ¿Mi abuela? ¿Está viva? ¿La viste?';
+      op.push({ t: 'Te llevo con tu abuela', f: () => { P.facu = 'conRosa'; P.facuDia = G.dia; G.moverGente('facundo'); const Ro = G.R.gente && G.R.gente.rosa; if (Ro) Ro.estado = 'conFacu'; E.rep += 1; G.anotar('rosa'); G.anotar('facundo'); G.aviso('Facundo se va con Doña Rosa, a la pescadería'); return 'Gracias… Pero escuchá: si me pongo raro, que ella no esté cerca. Prometémelo.'; } });
+      op.push({ t: 'No hay cura. Lo siento.', f: () => { P.facu = 'muerto'; P.casco = true; G.ocultarGente('facundo'); G.mensaje('Facundo cerró los ojos', 'Te llevás su casco amarillo, para la abuela'); return 'fin'; } });
+      fin('Aguantá, ya vuelvo.'); break;
+    }
+    case 'tano': { // el patrón de la OLIVIA: la llave la tiene el Asador; la nafta, en un contenedor de la terminal
+      const P = G.P;
+      if (P.robo && !E.perdon) {
+        linea = 'El Gallego me contó lo que le hiciste. Al compadre de uno no se le roba. A vos no te llevo ni a remo.';
+        op.push({ t: 'Pagarle al Gallego por mí ($100)', no: G.pesos() < 100, f: () => { G.gastar(100); E.perdon = true; return 'Hmm. Cien. Se los llevo yo. Pero te tengo el ojo encima, ¿eh?'; } });
+        if (G.armaGrande()) op.push({ t: 'Encañonarlo', f: () => { E.perdon = true; E.rep = -5; P.solo = true; return 'Ta, ta. Bajá eso. La lancha es tuya si tenés la llave y la nafta… pero yo no subo con vos, y nadie más tampoco.'; } });
+        fin('Me voy.'); break;
+      }
+      const listo = P.llave && P.bidon;
+      linea = listo ? '¡Esa es mi llave! Y nafta… La OLIVIA está lista. Entran tres más, apretados. ¿A quién llevamos?'
+        : G.noche ? 'De noche me subo al faro y cuento finados. Hoy van muchos.'
+        : E.charlas ? uno(['¿Conseguiste algo?', 'La OLIVIA no se va a ir sola.']) : 'Tano Ferreyra, patrón de la OLIVIA. Flota, pero sin llave y sin nafta es un banco de plaza. Y yo con la rodilla así no llego ni al Mercado.';
+      if (!P.conoce) op.push({ t: '¿Cómo salimos de acá?', f: () => { P.conoce = true; G.revelar('lancha'); return 'En lancha, a Colonia: el río está limpio, los finados no nadan. Precisamos dos cosas. La llave la tenía el Rulo, el parrillero del Mercado… ahora le dicen el Asador. Y nafta: un bidón de veinte litros, en la terminal, en un contenedor azul que quedó abierto. Con eso, salimos.'; } });
+      if (P.conoce && !listo) op.push({ t: '¿Qué falta?', f: () => (P.llave ? '✓ La llave. ' : '✗ La llave (el Asador, en el Mercado). ') + (P.bidon ? '✓ La nafta.' : '✗ El bidón de nafta (contenedor azul de la terminal).') });
+      if (listo && !P.solo) {
+        const cand = G.candidatos();
+        for (const c of cand) { const va = P.pasajeros.includes(c.id); op.push({ t: (va ? '✓ ' : '+ ') + c.nombre, nota: va ? 'va' : (P.pasajeros.length >= 3 ? 'lleno' : ''), no: !va && P.pasajeros.length >= 3, f: () => { if (va) P.pasajeros.splice(P.pasajeros.indexOf(c.id), 1); else P.pasajeros.push(c.id); return va ? c.nombre + ' se queda en el muelle.' : c.nombre + ' sube. ' + (3 - P.pasajeros.length) + ' lugar' + (3 - P.pasajeros.length === 1 ? '' : 'es') + ' más.'; } }); }
+        if (!cand.length) op.push({ t: '¿Y los demás?', f: () => 'No hay nadie más que quiera venir. Hablá con la gente: el Gallego, Doña Rosa, los vecinos de tu refugio.' });
+      }
+      if (listo) op.push({ t: '🚤 ¡Zarpamos!', f: () => { G.zarpar(); return 'fin'; } });
+      fin(); break;
+    }
   }
   return { linea, opciones: op };
 }

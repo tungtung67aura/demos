@@ -507,7 +507,10 @@ export const ATUENDOS = {
   montevideo: { torso: 't_mvd', manga: 's_lisa', cadera: 'c_jean', pierna: ['p_jean', 'p_jog'], lisa: true, ex: (F, r) => { F.gorra = r() < 0.2; F.termo = r() < 0.2; } },
   buzo: { torso: 't_buzo', manga: 's_lisa', cadera: 'c_tint', pierna: ['p_jog', 'p_jean'], lisa: true, largo: true, ex: (F, r) => { F.mochila = r() < 0.2; } },
   cuadros: { torso: 't_cuadros', manga: 's_cuadros', cadera: 'c_jean', pierna: ['p_jean'], rem: 0x2a4a7a, acc1: 0x2a2a2a, acc2: 0x5a3a20, ex: (F, r) => { F.termo = r() < 0.25; F.barba = r() < 0.3; } },
-  playa: { torso: 't_playa', manga: 's_playa', cadera: 'c_khaki', pierna: ['p_runner', 'p_cargo'], rem: 0xe86a2a, acc1: 0xf8d020, acc2: 0x2a9a8a, zap: [0xe8e8e4, 0x2a9a8a], ex: (F, r) => { F.lentes = r() < 0.4; } }
+  playa: { torso: 't_playa', manga: 's_playa', cadera: 'c_khaki', pierna: ['p_runner', 'p_cargo'], rem: 0xe86a2a, acc1: 0xf8d020, acc2: 0x2a9a8a, zap: [0xe8e8e4, 0x2a9a8a], ex: (F, r) => { F.lentes = r() < 0.4; } },
+  // v14 · el Puerto: estibadores con chaleco refractivo y casco, y los turistas del crucero (remera de recuerdo, mochila, lentes)
+  portuario: { torso: 't_chofer', manga: 's_chofer', cadera: 'c_navy', pierna: ['p_chofer', 'p_cargo'], rem: 0x9ec4e0, acc1: [0xf2c200, 0xe8e8e4, 0xe86a20], acc2: [0xd8f020, 0xf08020], zap: [0x1a1714, 0x5a3a20], ex: (F, r) => { F.chaleco = true; F.gorra = r() < 0.75; F.barba = r() < 0.45; F.cinto = r() < 0.4; } },
+  turista: { torso: 't_mvd', manga: 's_lisa', cadera: 'c_khaki', pierna: ['p_cargo', 'p_runner'], lisa: true, zap: [0xe8e8e4, 0x2a9a8a, 0x3a3a3a], ex: (F, r) => { F.mochila = r() < 0.6; F.lentes = r() < 0.5; F.gorra = !F.lentes && r() < 0.35; } }
 };
 // pesos por tipo de zombi (la mayoría con la de Peñarol o la de Nacional)
 const BASE = { penarol: 24, nacional: 22, celeste: 7, danubio: 3, defensor: 3, wanderers: 3, cerro: 2.5, liverpool: 2.5, murguero: 2.5, candombe: 2.5, pescador: 2.5, runner: 2, surfer: 1.5, feriante: 2.5, chofer: 2, gaucho: 1.5, abuela: 2.5, lisa: 6, montevideo: 2, buzo: 3, cuadros: 2, playa: 1.5 };
@@ -533,10 +536,15 @@ export const PESOS_LUGAR = {
   poli: { policia: 34, oficinista: 10, lisa: 8, penarol: 8, nacional: 8, buzo: 4 },
   boliche: { cocinero: 20, feriante: 10, murguero: 8, candombe: 6, penarol: 14, nacional: 12, lisa: 8, cuadros: 8 },
   escuela: { oficinista: 12, lisa: 10, buzo: 14, abuela: 6, penarol: 10, nacional: 10, montevideo: 6 },
-  deposito: { mecanico: 10, chofer: 14, cuadros: 12, feriante: 8, buzo: 8, penarol: 12, nacional: 12 }
+  deposito: { mecanico: 10, chofer: 14, cuadros: 12, feriante: 8, buzo: 8, penarol: 12, nacional: 12 },
+  // v14 · el Puerto
+  mercado: { cocinero: 28, feriante: 16, turista: 18, playa: 6, penarol: 7, nacional: 7, lisa: 6, abuela: 3, montevideo: 3 },
+  muelle: { pescador: 36, portuario: 12, turista: 6, surfer: 2, cuadros: 6, penarol: 6, nacional: 6, buzo: 4 },
+  terminal: { portuario: 40, chofer: 12, mecanico: 10, cuadros: 6, penarol: 6, nacional: 6, oficinista: 4 },
+  peatonal: { turista: 28, playa: 8, lisa: 10, montevideo: 8, oficinista: 6, abuela: 5, penarol: 8, nacional: 8, feriante: 4, cocinero: 3 }
 };
 // pequeñas diferencias de juego por oficio: el chaleco del policía aguanta más, el mecánico es duro, el oficinista no
-export const OFICIO = { policia: { vida: 1.35, vel: 0.92 }, mecanico: { vida: 1.15, vel: 0.96 }, oficinista: { vida: 0.88, vel: 1.06 }, enfermera: { vida: 0.95, vel: 1.04 }, cocinero: { vida: 1.08 } };
+export const OFICIO = { portuario: { vida: 1.12, vel: 0.97 }, turista: { vida: 0.92, vel: 1.02 }, policia: { vida: 1.35, vel: 0.92 }, mecanico: { vida: 1.15, vel: 0.96 }, oficinista: { vida: 0.88, vel: 1.06 }, enfermera: { vida: 0.95, vel: 1.04 }, cocinero: { vida: 1.08 } };
 export function atuendoLugar(lugar, tipo, r = Math.random) {
   const P = PESOS_LUGAR[lugar]; if (!P || (tipo !== 'normal' && tipo !== 'corredor' && tipo !== 'gateador')) return null;
   const atuendo = sortear(P, r);

@@ -176,7 +176,7 @@ function nuevoSlot(rig) {
 
 export function crearFisica(scene, colisiones, cb = {}) {
   radioAmplio(colisiones);
-  const grilla = crearGrilla(colisiones);
+  let grilla = crearGrilla(colisiones);
   const MAXR = 16, MAXB = 40, slots = [], rigs = [];
   for (let i = 0; i < MAXR; i++) slots.push(nuevoSlot(false));
   for (let i = 0; i < MAXB; i++) rigs.push(nuevoSlot(true));
@@ -670,7 +670,10 @@ export function crearFisica(scene, colisiones, cb = {}) {
 
 
   return {
-    iniciar, sim, posarTodos, dormir, sangre, marcas, explosion, grilla, est,
+    iniciar, sim, posarTodos, dormir, sangre, marcas, explosion, est,
+    get grilla() { return grilla; },
+    // v14: al cambiar de barrio se cambian las colisiones fijas y se rehace la grilla (la lista es la misma, se edita en el lugar)
+    rehacer(col) { radioAmplio(col); grilla = crearGrilla(col); },
     soltar(z) { if (z.rag) { z.rag.z = null; z.rag = null; } },
     // otro golpe a un cadáver: si se está moviendo se suma el impulso cerca del punto; si estaba quieto, se despierta
     patear(z, dx, dz, h, v, punto) {

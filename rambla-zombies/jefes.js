@@ -11,6 +11,7 @@ export const JEFES_INFO = {
   lubolo: { nombre: 'El Lubolo Mayor', epiteto: 'primer tambor de la llamada', tip: 'Cada golpe del tambor larga una onda: metete en el hueco' },
   tablado: { nombre: 'Don Tablado', epiteto: 'director de murga', tip: 'Cuando abre los brazos, salí del cono. Si canta la retirada, viene el coro' },
   cuidacoches: { nombre: 'El Cuidacoches', epiteto: 'naranjita de la rambla', tip: 'Esquivá los conos. Cuando marca la línea, salí de costado: si choca un auto, queda mareado' },
+  asador: { nombre: 'El Asador', epiteto: 'parrillero del Palenquito', tip: 'Cuchilla arriba: salí de costado. Brasas: mirá los círculos. Si embiste, hacelo chocar contra una columna' }, // v14
   cerro: { nombre: 'El Zombi del Cerro', epiteto: 'bajó de la Fortaleza', tip: 'Las piedras marcan dónde caen. Si levanta la pata, alejate' }
 };
 export const ORDEN_JEFES = ['anzuelo', 'cuidacoches', 'patovica', 'garrafero', 'bengala', 'lubolo', 'tablado', 'cerro'];
