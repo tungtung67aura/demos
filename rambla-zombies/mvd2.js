@@ -84,6 +84,15 @@ export function amueblar(L, ctx) {
     P(bandera(-1.6, 1.4, hp - 0.17, Math.PI, 1.3)); ctx.cartel('SECCIONAL 10ª · JEFATURA DE MONTEVIDEO', '#1a3a7a', '#ffffff', 2.6, 0.26, -1.6, 2.55, hp - 0.17, Math.PI);
     B(2.0, 0.5, 0.75, 4.6, 0, 3.75, 0x5a5a5a); B(1.8, 0.1, 0.6, 4.6, 0.5, 3.75, 0x6a4a3a); // cucheta (y el poncho)
     P(papeles(-1.5, -0.4, 12, 3)); P(sangre(-2.6, -2.8, 1.3)); P(sangre(3.8, 1.2, 0.9)); P(vidrios(0.2, -4.0)); lampara(-3, -1.5); lampara(2.5, -1.5); lampara(-1, 2.2);
+  } else if (id === 'confiteria') { // v15 · Confitería La Paz (18 de Julio): vitrina de masas, espejos, mesas de mármol, la cafetera
+    B(L.w - 0.6, 1.6, 0.04, 0, 1.0, hp - 0.16, 0x9aa8b0, 0.9); B(L.w - 0.4, 0.1, 0.08, 0, 2.62, hp - 0.18, 0x8a6a2a); // espejo con marco dorado
+    B(2.0, 0.5, 0.55, -2.4, 1.05, 2.4 + 0.02, 0xd8e4e8, 0.85); for (let k = 0; k < 6; k++) B(0.26, 0.12, 0.26, -3.2 + k * 0.32, 1.1, 2.4, [0xc88a5a, 0xe8d0a0, 0x7a3a1a, 0xf2e8d8][k % 4]); // masas en la vitrina
+    B(0.6, 0.55, 0.45, 2.8, 1.05, -1.4, 0x8a8a8a); B(0.14, 0.2, 0.14, 2.65, 1.6, -1.4, 0x2a2a2a); B(0.14, 0.2, 0.14, 2.95, 1.6, -1.4, 0x2a2a2a); // la cafetera sobre el mostrador
+    ctx.cartel('CONFITERÍA LA PAZ · DESDE 1935', '#3a1a10', '#e8c878', 2.8, 0.26, 0, 2.95, hp - 0.17, Math.PI);
+    for (const [x, z] of [[-2.6, -1.2], [0.2, 0.6], [-0.6, -2.4]]) { P([cil(0.42, 0.04, x, 0.74, z, 0xe8e4dc, 12), cil(0.05, 0.74, x, 0, z, 0x2a2a2a, 5)]); ctx.bloque(x, z, 0.8, 0.8, 0.76); P(silla(x - 0.65, z, Math.PI / 2, rnd() > 0.6)); P(silla(x + 0.65, z, -Math.PI / 2, false)); }
+    P(poner([cil(0.42, 0.04, 0, 0, 0, 0xe8e4dc, 12), cil(0.05, 0.74, 0, 0.04, 0, 0x2a2a2a, 5)], 1.8, 1.4, 0, 0.42, Math.PI / 2)); // una mesa volcada
+    for (let k = 0; k < 9; k++) P(poner([caja(0.12, 0.08, 0.12, 0, 0, 0, 0xf2f2ee)], -3.5 + rnd() * 6, -3 + rnd() * 4.5, rnd() * 3)); // tazas rotas
+    P(vidrios(-0.8, -3.0, 10)); P(sangre(0.8, -0.8, 1.1)); P(papeles(-2.0, 0.8, 5)); lampara(-2, 0.4); lampara(2, -0.8);
   } else if (id === 'boliche') {
     B(4.6, 0.04, 0.32, -2.5, 1.3, hp - 0.2, 0x3a2418); B(4.6, 0.04, 0.32, -2.5, 1.85, hp - 0.2, 0x3a2418);
     for (const y of [1.34, 1.89]) for (let k = 0; k < 16; k++) B(0.08, 0.28 + rnd() * 0.1, 0.08, -4.6 + k * 0.28, y, hp - 0.2, [0x2a6a2a, 0x8a4a12, 0xd8c070, 0x6a1a1a, 0x3a3a8a][k % 5], 1.1);

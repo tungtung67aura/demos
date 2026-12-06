@@ -6,19 +6,20 @@ import { pint, caja } from './mvd2.js';
 
 export const OX = 0, OZ = 2500, PISO_B = 1.2;
 export const AZOTEA = 3.66; // techo visible de casa/conventillo (losa 3.40–3.65)
-export const X0 = -58, X1 = 58, Z0 = -52, Z1 = 54;
+export const X0 = -58, X1 = 58, Z0 = -84, Z1 = 54; // v15: el barrio sigue al sur (Av. 18 de Julio + una fila de manzanas): antes Z0 = -52
+export const Z0_V14 = -52;
 // v12: calles anchas. El barrio se diseñó en "coords de barrio" (u) con calles de 6.5–7 m
 // (calzada de 4 m y veredas de 1.15 m). Ahora cada banda de calle se estira a ~12.5–13 m en el
 // mundo (calzada de 7–8 m y veredas de 2.6 m) sin deformar las manzanas: fuera de las bandas
 // la escala es 1 y adentro de cada banda los primeros/últimos 1.5 m también (lo pegado a la
 // fachada no se mueve). El centro del barrio queda en su lugar.
 export const BANDAS_X = [[-41.25, -34.75], [-7.25, -0.75], [26.75, 33.25]];
-export const BANDAS_Z = [[-37.5, -30.5], [-5.5, 1.5], [26.5, 33.5]];
+export const BANDAS_Z = [[-58.5, -52], [-37.5, -30.5], [-5.5, 1.5], [26.5, 33.5]]; // v15: 18 de Julio (la primera)
 export const ANCHO_X = 12.5, ANCHO_Z = 13, VEREDA = 2.6, VEREDA_C = 1.15;
 const MG = 1.5;
-function estirador(B, W) {
+function estirador(B, W, kc = 1) {
   const E = B.map(([a, b]) => W - (b - a));
-  const C = E[0] + E[1] / 2; // el centro de la banda del medio no se mueve
+  let C = E[kc] / 2; for (let i = 0; i < kc; i++) C += E[i]; // el centro de la banda kc no se mueve (v15: en z es la 2, así lo de la v14 queda donde estaba)
   const f = u => {
     let off = 0;
     for (let i = 0; i < B.length; i++) {
@@ -45,7 +46,7 @@ function estirador(B, W) {
   };
   return { f, inv };
 }
-const SX = estirador(BANDAS_X, ANCHO_X), SZ = estirador(BANDAS_Z, ANCHO_Z);
+const SX = estirador(BANDAS_X, ANCHO_X, 1), SZ = estirador(BANDAS_Z, ANCHO_Z, 2);
 export const wx = x => OX + SX.f(x), wz = z => OZ + SZ.f(z);
 export const ux = xw => SX.inv(xw - OX), uz = zw => SZ.inv(zw - OZ); // mundo → barrio
 // coordenada pegada al cordón: si u cae en el margen de una banda, va al borde de la vereda ancha
@@ -77,14 +78,20 @@ export const MANZANAS = [
   { id: 'e', nombre: 'La policlínica', x0: 14.6, x1: 26.75, z0: 1.5, z1: 26.5, color: 0xe8ece8, caliente: true },
   { id: 'sw', nombre: 'El Hacha', x0: -58, x1: -7.25, z0: -52, z1: -37.5, color: 0x7a3a2a },
   { id: 'c', nombre: 'Soriano', x0: -58, x1: 58, z0: -30.5, z1: -5.5, color: 0xc8b070 },
-  { id: 'se', nombre: 'Pasaje 214', x0: -0.75, x1: 58, z0: -52, z1: -37.5, color: 0xb8a890 }
+  { id: 'se', nombre: 'Pasaje 214', x0: -0.75, x1: 58, z0: -52, z1: -37.5, color: 0xb8a890 },
+  // v15 · la fila nueva al sur de 18 de Julio (cada una con su malla y su culling)
+  { lejos: 62, id: 'sw2', nombre: 'La Confitería', x0: -58, x1: -41.25, z0: -84, z1: -58.5, color: 0xc9b79c },
+  { lejos: 62, id: 'se2', nombre: 'El Palacio', x0: -0.75, x1: 26.75, z0: -84, z1: -58.5, color: 0xd0c2a4 },
+  { lejos: 62, id: 'e2', nombre: 'Las galerías', x0: 33.25, x1: 58, z0: -84, z1: -58.5, color: 0xa8a092 },
+  { lejos: 62, id: 'av18', nombre: 'Av. 18 de Julio', x0: -58, x1: 58, z0: -84, z1: -52, color: 0x8a8680 } // calzada, plaza y cosas de la franja (no rellena)
 ];
 // cuadras reales (entre calles): veredas, cordón y minimapa
 const COLS = [[-58, -41.25], [-34.75, -7.25], [-0.75, 26.75], [33.25, 58]];
-const FILAS = [[-52, -37.5], [-30.5, -5.5], [1.5, 26.5], [33.5, 54]];
+const FILAS = [[-52, -37.5], [-30.5, -5.5], [1.5, 26.5], [33.5, 54], [-84, -58.5]]; // v15: la última es la fila nueva
 export const CUADRAS = [];
 COLS.forEach((c, a) => FILAS.forEach((f, b) => {
   if (b === 2 && a === 1) return; // plaza
+  if (b === 4 && a === 1) return; // v15: Plaza Cagancha
   if (b === 2 && a === 2) { CUADRAS.push({ x0: 14.6, x1: c[1], z0: f[0], z1: f[1] }); return; } // plaza + callejón
   if (b === 1 && a === 2) { CUADRAS.push({ x0: c[0], x1: 11.4, z0: f[0], z1: f[1] }, { x0: 14.6, x1: c[1], z0: f[0], z1: f[1] }); return; }
   CUADRAS.push({ x0: c[0], x1: c[1], z0: f[0], z1: f[1] });
@@ -95,7 +102,7 @@ const ladoAncho = (eje, pos, s) => {
   return VEREDA_C;
 };
 export const VEREDAS_W = [], CORDONES_W = [];
-for (const M of CUADRAS.concat([{ x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5 }])) {
+for (const M of CUADRAS.concat([{ x0: -34.75, x1: 11.4, z0: 1.5, z1: 26.5 }, { x0: -34.75, x1: -7.25, z0: -84, z1: -58.5 }])) {
   const x0 = wx(M.x0), x1 = wx(M.x1), z0 = wz(M.z0), z1 = wz(M.z1);
   const L = ladoAncho('x', M.x0, -1), R = ladoAncho('x', M.x1, 1), D = ladoAncho('z', M.z0, -1), U = ladoAncho('z', M.z1, 1);
   VEREDAS_W.push({ x0: x0 - L, z0: z0 - D, x1: x1 + R, z1: z0, ancha: D > 2 }, { x0: x0 - L, z0: z1, x1: x1 + R, z1: z1 + U, ancha: U > 2 },
@@ -115,8 +122,16 @@ export const ZONAS = [
   { id: 'cj', nombre: 'El callejón', x0: 11.4, x1: 14.6, z0: -30.5, z1: 1.5 },
   { id: 'sw', nombre: 'El Hacha', x0: -58, x1: -41.25, z0: -52, z1: -30.5 },
   { id: 's', nombre: 'Taller y ferretería', x0: -34.75, x1: -7.25, z0: -52, z1: -30.5 },
-  { id: 'sur', nombre: 'Calle Ciudadela', x0: -58, x1: 58, z0: -37.6, z1: -30.4 }
+  { id: 'sur', nombre: 'Calle Ciudadela', x0: -58, x1: 58, z0: -37.6, z1: -30.4 },
+  { id: 'cagancha', nombre: 'Plaza Cagancha', x0: -34.75, x1: -7.25, z0: -84, z1: -58.5, caliente: true },
+  { id: 'av18', nombre: 'Av. 18 de Julio', x0: -58, x1: 58, z0: -58.6, z1: -51.9 },
+  { id: 'sw2', nombre: 'La Confitería', x0: -58, x1: -41.25, z0: -84, z1: -58.5 },
+  { id: 'se2', nombre: 'El Palacio', x0: -0.75, x1: 26.75, z0: -84, z1: -58.5 },
+  { id: 'e2', nombre: 'Las galerías', x0: 33.25, x1: 58, z0: -84, z1: -58.5 }
 ];
+// v15 · Plaza Cagancha: la Columna de la Paz al medio y el puesto sanitario del Ejército (botín, custodiado)
+export const CAGANCHA = { x0: -34.75, x1: -7.25, z0: -84, z1: -58.5, cx: -21, cz: -71.25 };
+export const PUESTO15 = { x: -14.2, z: -77.2, ry: Math.PI + 0.08 }; // la boca de la carpa mira a la plaza
 
 // locales: x,z = centro en coords de barrio; ry gira el frente (local −Z).
 // puerta en z local = −p/2.
@@ -133,7 +148,8 @@ export const LOCALES_POS = {
   boliche:     { x: -49.6, z: -41.6, ry: Math.PI,    w: 10, p: 8,   nombre: 'BOLICHE EL HACHA', color: 0x7a3a2a, toldo: 0x1a1a1a },
   ferreteria:  { x: -27.0, z: -41.6, ry: Math.PI,    w: 9,  p: 8,   nombre: 'FERRETERÍA EL TORNILLO', color: 0xc8b070, toldo: 0xd08a20 },
   garaje:      { x: -12.0, z: -42.1, ry: Math.PI,    w: 10, p: 9,   nombre: 'GARAJE EL POCHO', color: 0x8a7a66, toldo: 0x3a3a3a },
-  parada:      { x: -9.4,  z: -29.8, ry: 0,          w: 6,  p: 2.4, nombre: 'PARADA 121 · CIUDADELA', color: 0x8a9aa8, toldo: 0x3a6a9a, abierta: true }
+  parada:      { x: -9.4,  z: -29.8, ry: 0,          w: 6,  p: 2.4, nombre: 'PARADA 121 · CIUDADELA', color: 0x8a9aa8, toldo: 0x3a6a9a, abierta: true },
+  confiteria:  { x: -49.6, z: -62.6, ry: Math.PI,    w: 10, p: 8,   nombre: 'CONFITERÍA LA PAZ', color: 0xd8c8a8, toldo: 0x7a1a2a } // v15 · 18 de Julio
 };
 
 export const NPC_POS = {
@@ -153,11 +169,13 @@ const HUECOS = [
   { x0: 11.4, x1: 14.6, z0: -30.5, z1: 26.5 },           // callejón
   { x0: 33.25, x1: 56.0, z0: 18.6, z1: 26.5 },           // playa de contenedores del depósito
   { x0: -54.0, x1: -45.0, z0: -49.2, z1: -46.2 },        // patio del Hacha (fondo)
-  { x0: -7.25, x1: -0.75, z0: 13, z1: 16 }               // pasaje corto (si quedara)
+  { x0: -7.25, x1: -0.75, z0: 13, z1: 16 },              // pasaje corto (si quedara)
+  { x0: -34.75, x1: -7.25, z0: -84, z1: -58.5 }          // v15: Plaza Cagancha
 ];
 
 // las calzadas nunca se rellenan con macizo (aunque una manzana las roce)
 const CALLES = [
+  { x0: X0 - 4, x1: X1 + 4, z0: -58.6, z1: -51.9 },   // v15: 18 de Julio
   { x0: X0 - 4, x1: X1 + 4, z0: -37.6, z1: -30.4 },
   { x0: X0 - 4, x1: X1 + 4, z0: -5.6,  z1: 1.6 },
   { x0: X0 - 4, x1: X1 + 4, z0: 26.4,  z1: 33.6 },
@@ -179,11 +197,12 @@ function cruzaVia(x0, z0, x1, z1) {
 }
 
 // v12: qué ropa tiene un finado según dónde está (el oficio del lugar más cercano)
-const LUGAR_LOCAL = { farmacia: 'salud', policlinica: 'salud', garaje: 'taller', ferreteria: 'taller', comisaria: 'poli', boliche: 'boliche', almacen: 'boliche', kiosco: 'boliche', escuela: 'escuela', deposito: 'deposito' };
+const LUGAR_LOCAL = { confiteria: 'boliche', farmacia: 'salud', policlinica: 'salud', garaje: 'taller', ferreteria: 'taller', comisaria: 'poli', boliche: 'boliche', almacen: 'boliche', kiosco: 'boliche', escuela: 'escuela', deposito: 'deposito' };
 export function lugarDe(x, z) {
   let mejor = 'barrio', dm = 13 * 13;
   for (const id in LOCALES_POS) { const L = LOCALES_POS[id], d = (L.x - x) ** 2 + (L.z - z) ** 2; if (d < dm && LUGAR_LOCAL[id]) { dm = d; mejor = LUGAR_LOCAL[id]; } }
   if (x > 11.4 && x < 14.6 && z > 1.5 && z < 26.5) mejor = 'salud'; // el callejón de la policlínica
+  if (z < -52.5 && mejor === 'barrio') mejor = (x - PUESTO15.x) ** 2 + (z - PUESTO15.z) ** 2 < 14 * 14 ? 'poli' : 'avenida'; // v15: 18 de Julio (oficinistas, turistas) y el puesto (milicos/policías)
   return mejor;
 }
 export function crearBarrio(ctx) {
@@ -235,6 +254,11 @@ export function crearBarrio(ctx) {
     const na = Math.round((x1 - x0) / 2.3), nb = Math.round((z1 - z0) / 2.08), pa = (x1 - x0) / na, pb = (z1 - z0) / nb;
     for (let a = 0; a < na; a++) for (let b = 0; b < nb; b++) { const x = x0 + pa * (a + 0.5), z = z0 + pb * (b + 0.5); rectW(x - pa / 2 + 0.05, z - pb / 2 + 0.05, x + pa / 2 - 0.05, z + pb / 2 - 0.05, 0.05, (a + b) % 2 ? 0x9a9488 : 0xb0aa9a); }
   }
+  // v15 · Plaza Cagancha: baldosa roja y gris en damero, con un anillo claro alrededor de la columna
+  { const x0 = wx(-34.75), x1 = wx(-7.25), z0 = wz(-84), z1 = wz(-58.5);
+    const na = Math.round((x1 - x0) / 2.3), nb = Math.round((z1 - z0) / 2.08), pa = (x1 - x0) / na, pb = (z1 - z0) / nb;
+    for (let a = 0; a < na; a++) for (let b = 0; b < nb; b++) { const x = x0 + pa * (a + 0.5), z = z0 + pb * (b + 0.5); rectW(x - pa / 2 + 0.05, z - pb / 2 + 0.05, x + pa / 2 - 0.05, z + pb / 2 - 0.05, 0.05, (a + b) % 2 ? 0x9a6a5a : 0xa8a49a); }
+  }
   // patios: playa del depósito y patio del Hacha
   rectW(wx(33.25), wz(18.6), wx(55.95), wz(26.5), 0.05, 0x4a4842);
   rectW(wx(-53.75), wz(-49.1), wx(-45.25), wz(-46.3), 0.05, 0x5a4a3a);
@@ -257,7 +281,9 @@ export function crearBarrio(ctx) {
       const L = a1 - a0; if (L < 2.2) return;
       const afuera = eje === 'z' ? [(a0 + a1) / 2, pos + s * 1.8] : [pos + s * 1.8, (a0 + a1) / 2];
       if (!enHueco(afuera[0], afuera[1])) return;
-      const P = (u, y, ww, hh, dd, hex, k = 1, sal = 0) => { const off = pos + s * (dd / 2 + sal); g.push(eje === 'z' ? caja(ww, hh, dd, wx(u), PISO_B + y, wz(off), hex, k) : caja(dd, hh, ww, wx(off), PISO_B + y, wz(u), hex, k)); };
+      // v15: la cara de atrás de las manzanas de la v14 que ahora da a 18 de Julio va a la malla de la avenida (culling propio)
+      const gF = eje === 'z' && s < 0 && Math.abs(pos - Z0_V14) < 0.01 ? (edif.av18 || (edif.av18 = [])) : g;
+      const P = (u, y, ww, hh, dd, hex, k = 1, sal = 0) => { const off = pos + s * (dd / 2 + sal); gF.push(eje === 'z' ? caja(ww, hh, dd, wx(u), PISO_B + y, wz(off), hex, k) : caja(dd, hh, ww, wx(off), PISO_B + y, wz(u), hex, k)); };
       const n = Math.max(1, Math.round(L / 3.1)), paso = L / n;
       // planta baja: zócalo oscuro, cortinas metálicas o puertas, pintadas y afiches
       P((a0 + a1) / 2, 0, L, 0.9, 0.06, new THREE.Color(color).multiplyScalar(0.55).getHex());
@@ -444,6 +470,62 @@ export function crearBarrio(ctx) {
   for (const [a, b] of BANDAS_X) for (const Z of [wz(Z0) - 0.5, wz(Z1) + 0.5]) jersey((wx(a) + wx(b)) / 2, Z, 0, wx(b) - wx(a) + 0.4);
   for (const [x, z] of [[46, -36.4], [-24, 31.6], [20, 28.4], [-36.4, -12], [31.8, -20]]) escombro(x, z, 1.4);
 
+  // ----- v15 · la franja de 18 de Julio: Plaza Cagancha, cierres, autos, la parada y el puesto del Ejército -----
+  { const g = geo, C = CAGANCHA;
+    // la Columna de la Paz: escalinata, pedestal con placas, fuste de mármol y la estatua de bronce arriba
+    g.push(cil(3.0, 0.3, wx(C.cx), PISO_B, wz(C.cz), 0xb8b2a6, 16), cil(2.4, 0.3, wx(C.cx), PISO_B + 0.3, wz(C.cz), 0xc8c2b4, 16));
+    g.push(caja(2.6, 2.4, 2.6, wx(C.cx), PISO_B + 0.6, wz(C.cz), 0xd8d2c4), caja(2.9, 0.3, 2.9, wx(C.cx), PISO_B + 3.0, wz(C.cz), 0xc0baac));
+    for (const [dx, dz, w, d] of [[0, -1.31, 1.4, 0.03], [0, 1.31, 1.4, 0.03], [-1.31, 0, 0.03, 1.4], [1.31, 0, 0.03, 1.4]]) g.push(caja(w, 0.8, d, wx(C.cx) + dx, PISO_B + 1.3, wz(C.cz) + dz, 0x6a5a3a));
+    g.push(cil(0.62, 9.5, wx(C.cx), PISO_B + 3.3, wz(C.cz), 0xe8e4dc, 14), cil(0.8, 0.5, wx(C.cx), PISO_B + 12.8, wz(C.cz), 0xd0cabc, 14));
+    g.push(cil(0.32, 1.7, wx(C.cx), PISO_B + 13.3, wz(C.cz), 0x5a6a4a, 8), caja(1.6, 0.14, 0.2, wx(C.cx), PISO_B + 14.6, wz(C.cz), 0x5a6a4a), cil(0.22, 0.35, wx(C.cx), PISO_B + 15.0, wz(C.cz), 0x5a6a4a, 8));
+    bloqueW(C.cx, C.cz, 5.6, 5.6, 0.6); bloqueW(C.cx, C.cz, 2.8, 2.8, 15.4);
+    // bancos de plaza, canteros con plátanos y faroles de pie
+    for (const [x, z, ry] of [[-29, -66, Math.PI / 2], [-29, -76, Math.PI / 2], [-13, -66, -Math.PI / 2], [-21, -63.5, Math.PI], [-26, -80.5, 0]]) {
+      const M = Mw(x, z, ry);
+      for (const q of [caja(1.8, 0.12, 0.5, 0, 0.42, 0, 0x6a5a3a), caja(1.8, 0.5, 0.08, 0, 0.5, 0.22, 0x6a5a3a), caja(0.12, 0.42, 0.5, -0.8, 0, 0, 0x2a2a2a), caja(0.12, 0.42, 0.5, 0.8, 0, 0, 0x2a2a2a)]) g.push(q.applyMatrix4(M));
+      ctx.bloque(M, 0, 0, 1.8, 0.6, 0.6);
+    }
+    for (const [x, z] of [[-32, -61], [-10, -61], [-32, -81.5], [-24, -61], [-18, -81.5]]) {
+      g.push(caja(1.6, 0.35, 1.6, wx(x), PISO_B, wz(z), 0x8a8478), caja(1.4, 0.05, 1.4, wx(x), PISO_B + 0.35, wz(z), 0x3a2a1a));
+      g.push(cil(0.2, 3.6, wx(x), PISO_B + 0.35, wz(z), 0x6a5a44, 6));
+      for (let k = 0; k < 4; k++) g.push(pint(new THREE.IcosahedronGeometry(1.1 + rnd() * 0.5, 0).scale(1, 0.75, 1).translate(wx(x) + Math.cos(k * 1.7) * (k ? 0.9 : 0), PISO_B + 4.2 + rnd() * 0.8, wz(z) + Math.sin(k * 1.7) * (k ? 0.9 : 0)), [0x4a6a2c, 0x5a7a34, 0x3e5e26][k % 3], 0.85 + rnd() * 0.3));
+      bloqueW(x, z, 1.6, 1.6, 0.4); bloqueW(x, z, 0.5, 0.5, 4);
+    }
+    // el puesto sanitario del Ejército: carpa verde con la cruz, catres, sacos de arena y el cajón con el botín
+    { const P = PUESTO15, M = Mw(P.x, P.z, P.ry), VE = 0x6a7a48;
+      for (const q of [caja(5.4, 0.1, 4.2, 0, 2.4, 0, VE), caja(5.4, 2.4, 0.06, 0, 0, 2.08, VE, 0.85), caja(0.06, 2.4, 4.2, -2.68, 0, 0, VE, 0.9), caja(0.06, 2.4, 4.2, 2.68, 0, 0, VE, 0.9),
+        caja(1.6, 0.06, 4.3, -1.9, 2.5, 0, VE, 1.1), caja(1.6, 0.06, 4.3, 1.9, 2.5, 0, VE, 1.1), caja(1.2, 0.3, 0.02, 0, 1.9, -2.13, 0xf2f2ee), caja(0.3, 1.0, 0.02, 0, 1.55, -2.13, 0xf2f2ee),
+        caja(0.6, 0.3, 0.025, 0, 1.9, -2.14, 0xc81a1a), caja(0.2, 0.6, 0.025, 0, 1.75, -2.14, 0xc81a1a),
+        caja(0.8, 0.45, 1.9, -1.6, 0, 0.6, 0x5a6a42), caja(0.8, 0.45, 1.9, 1.6, 0, 0.6, 0x5a6a42), caja(0.75, 0.08, 1.5, 1.6, 0.47, 0.7, 0xd8d0c0)]) g.push(q.applyMatrix4(M));
+      for (const t of [-2.68, 2.68]) for (const u of [-2.08, 2.08]) g.push(caja(0.08, 2.5, 0.08, t, 0, u, 0x3a3a2a).applyMatrix4(M));
+      ctx.bloque(M, 0, 2.08, 5.4, 0.3, 2.4); ctx.bloque(M, -2.68, 0, 0.3, 4.2, 2.4); ctx.bloque(M, 2.68, 0, 0.3, 4.2, 2.4); ctx.bloque(M, -1.6, 0.6, 0.8, 1.9, 0.5); ctx.bloque(M, 1.6, 0.6, 0.8, 1.9, 0.5);
+      // el cajón (botín: lo pone mvd.js) y el botiquín grande
+      for (const q of [caja(1.3, 0.6, 0.7, 0, 0, 0.9, 0x4a5228), caja(1.32, 0.06, 0.72, 0, 0.6, 0.9, 0x3a4220), caja(0.5, 0.14, 0.01, 0, 0.3, 0.54, 0xe8e0c0)]) g.push(q.applyMatrix4(M));
+      ctx.bloque(M, 0, 0.9, 1.3, 0.7, 0.66);
+      ctx.luz.push(caja(0.22, 0.3, 0.22, 0, 2.05, 0.2, 0xffe0a0).applyMatrix4(M)); { const h = new THREE.Vector3(0, 2.0, 0.2).applyMatrix4(M); ctx.halo(h.x, h.y, h.z); } // farol a querosén colgado
+      ctx.cartel('PUESTO SANITARIO · EJÉRCITO NACIONAL', '#3a4a2a', '#f2ead8', 3.6, 0.36, 0, 2.95, -2.15, Math.PI, M);
+      barricada(P.x - 5.0, P.z + 1.0, Math.PI / 2 + 0.1, 3.2); barricada(P.x + 4.4, P.z + 3.6, 0.3, 2.6); barricada(P.x + 4.2, P.z - 2.6, Math.PI / 2, 2.4);
+    }
+    // otra fogata y una fuente seca en la otra punta de la plaza
+    { const M = Mw(-28.6, -71.2); for (const q of [cil(0.32, 0.35, 0, 0, 0, 0x3a3a3a, 10), cil(0.33, 0.04, 0, 0.3, 0, 0x6a2a1a, 10)]) g.push(q.applyMatrix4(M)); ctx.bloque(M, 0, 0, 0.66, 0.66, 0.9);
+      for (const q of [caja(0.42, 0.18, 0.42, 0, 0.85, 0, 0xff6a10), caja(0.26, 0.32, 0.26, 0.04, 0.95, -0.03, 0xffa020)]) ctx.luz.push(q.applyMatrix4(M)); const pf = new THREE.Vector3(0, 1.4, 0).applyMatrix4(M); ctx.fuego(pf.x, pf.y, pf.z); }
+  }
+  // la avenida: refugio de parada del trolebús, kiosco de diarios, un ómnibus cruzado y autos abandonados
+  { const MP = Mw(-0.2, -57.5, Math.PI), g = geo;
+    for (const q of [caja(4.2, 0.1, 1.5, 0, 2.5, 0, 0x5a6a7a), caja(4.2, 2.1, 0.06, 0, 0.3, 0.72, 0x9ab4c8, 0.8), caja(0.1, 2.5, 0.1, -2.0, 0, -0.6, 0x4a4a4a), caja(0.1, 2.5, 0.1, 2.0, 0, -0.6, 0x4a4a4a), caja(3.0, 0.45, 0.4, 0, 0, 0.45, 0x4a4a4a)]) g.push(q.applyMatrix4(MP));
+    ctx.cartel('PARADA · 18 DE JULIO', '#1a3a6a', '#f2ead8', 2.6, 0.3, 0, 2.75, 0, Math.PI, MP); ctx.bloque(MP, 0, 0.6, 4.2, 0.4, 2.5);
+    const MK = Mw(18.5, -60.4, 0.05);
+    for (const q of [caja(2.4, 2.2, 1.6, 0, 0, 0, 0x2a5a3a), caja(2.7, 0.12, 1.9, 0, 2.2, 0, 0x1a3a2a), caja(2.2, 0.8, 0.05, 0, 0.9, -0.83, 0xe8e0c8, 0.9)]) g.push(q.applyMatrix4(MK));
+    ctx.cartel('DIARIOS Y REVISTAS', '#1a3a2a', '#f2ead8', 2.2, 0.28, 0, 2.0, -0.84, Math.PI, MK); ctx.bloque(MK, 0, 0, 2.4, 1.6, 2.3);
+  }
+  // el fondo del patio del Hacha ahora da a la avenida: tapia de ladrillo con portón de chapa y pintadas
+  { const z = -51.75, T = (x0, x1) => { pisoCaja(x1 - x0, 2.7, 0.3, (x0 + x1) / 2, z, 0x8a4a36); pisoCaja(x1 - x0 + 0.1, 0.12, 0.42, (x0 + x1) / 2, z, 0xa89a8a, 2.7); bloqueW((x0 + x1) / 2, z, x1 - x0, 0.3, 2.8); };
+    T(-56.6, -51.2); T(-48.6, -43.4); pisoCaja(2.6, 2.4, 0.08, -49.9, z - 0.02, 0x6a7a7a, 0.05); bloqueW(-49.9, z, 2.6, 0.2, 2.5);
+    pisoCaja(2.2, 0.9, 0.02, -54, z - 0.16, 0x2a6ac8, 0.8); pisoCaja(1.6, 0.6, 0.02, -45.6, z - 0.16, 0xe8d040, 1.1); }
+  bus(4, -55.6, Math.PI / 2 + 0.22, '181'); // el 181 quedó cruzado en la avenida (deja pasar por los dos lados)
+  bus(X0 + 1.4, -55.25, 0.06, 'D10'); barricada(X1 - 3.4, -57.6, Math.PI / 2, 2.4); barricada(X1 - 3.4, -52.9, Math.PI / 2, 2.4); contenedor(X1 - 1.6, -55.25, 0, 0x2a6a3a); // cierres de las puntas
+  for (const [x, z, ry, hex, v] of [[-30, -54, 0.5 + Math.PI / 2, 0x8a8a8a], [24, -56.8, -0.3 + Math.PI / 2, 0x1a3a6a], [44, -53.6, 0.2, 0xd8d0b8, 1], [-50, -56.6, Math.PI / 2 - 0.1, 0x6a2a2a], [30, -70, 0.1, 0xe8e4da], [-38, -76, -0.4, 0x3a5a3a]]) auto(x, z, ry, hex, v);
+  for (const [x, z] of [[-48, -54], [40, -57.4], [-4, -70], [30.4, -62]]) escombro(x, z, 1.4);
   // autos en las calles
   const AUTOS = [
     [-8, -34, 0.4, 0x2a5ab8], [-30, -33, -0.5, 0xe8e4da, 1], [10, -35, 1.1, 0x8a1a1a],
@@ -454,9 +536,9 @@ export function crearBarrio(ctx) {
   ];
   // v12: autos estacionados contra el cordón (la calle ancha deja lugar para estacionar)
   { const P = [], hx = [0x6a2a2a, 0x2a3a4a, 0xc8c0a8, 0x3a5a3a, 0x8a8a8a, 0x1a1a1a, 0x5a4a8a, 0xb88a3a, 0x2a5a8a, 0x8a1a1a, 0xd8d4c8, 0x4a3a2a];
-    const ladoZ = (i, x, norte) => { const [a, b] = BANDAS_Z[i]; P.push([wx(x), norte ? wz(b) - VEREDA - 1.15 : wz(a) + VEREDA + 1.15, Math.PI / 2 + (rnd() - 0.5) * 0.08]); };
+    const ladoZ = (i, x, norte) => { const [a, b] = BANDAS_Z[i + 1]; P.push([wx(x), norte ? wz(b) - VEREDA - 1.15 : wz(a) + VEREDA + 1.15, Math.PI / 2 + (rnd() - 0.5) * 0.08]); };
     const ladoX = (i, z, este) => { const [a, b] = BANDAS_X[i]; P.push([este ? wx(b) - VEREDA - 1.15 : wx(a) + VEREDA + 1.15, wz(z), (rnd() - 0.5) * 0.08]); };
-    ladoZ(0, 18, false); ladoZ(0, 52, true); ladoZ(1, -24, true); ladoZ(1, 20, false); ladoZ(2, -50, false); ladoZ(2, 44, true);
+    ladoZ(0, 18, false); ladoZ(0, 52, true); ladoZ(1, -24, true); ladoZ(1, 20, false); ladoZ(2, -50, false); ladoZ(2, 44, true); ladoZ(-1, -20, true); ladoZ(-1, 40, false); ladoZ(-1, 12, false); // v15: -1 = 18 de Julio
     ladoX(0, -20, true); ladoX(0, 44, false); ladoX(1, -16, false); ladoX(1, 40, true); ladoX(2, -44, false); ladoX(2, 22, true);
     P.forEach((p, i) => auto(ux(p[0]), uz(p[1]), p[2], hx[i % hx.length]));
   }
@@ -504,7 +586,8 @@ export function crearBarrio(ctx) {
     ctx.halo(x, PISO_B + 4.7, z); if (ctx.farol) ctx.farol(x, PISO_B + 4.45, z);
     ctx.bloque(I, x, z, 0.25, 0.25, 4.6);
   };
-  for (const [x, z] of [[-35.2, -31.2], [-1.2, -31.2], [32.8, -31.2], [-35.2, 0.8], [-1.2, 0.8], [32.8, 0.8], [-35.2, 32.8], [-1.2, 32.8], [32.8, 32.8], [14.8, -10], [14.8, 18], [-20, 14], [4, 14]]) farol(x, z);
+  for (const [x, z] of [[-35.2, -31.2], [-1.2, -31.2], [32.8, -31.2], [-35.2, 0.8], [-1.2, 0.8], [32.8, 0.8], [-35.2, 32.8], [-1.2, 32.8], [32.8, 32.8], [14.8, -10], [14.8, 18], [-20, 14], [4, 14],
+    [-35.2, -52.7], [-1.2, -52.7], [32.8, -52.7], [-35.2, -57.8], [32.8, -57.8], [-26, -64], [-16, -79]]) farol(x, z); // v15: 18 de Julio y la plaza
 
   const fogata = (x, z) => {
     const M = Mw(x, z);
@@ -520,7 +603,8 @@ export function crearBarrio(ctx) {
     [-36, -30.8, 0, 'CIUDADELA'], [-6, -30.8, 0, 'YI'], [28, -30.8, 0, 'ANDES'],
     [-36, 1.8, 0, 'SORIANO'], [16, 1.8, 0, 'CONVENCIÓN'],
     [-36, 27.2, Math.PI, 'SAN JOSÉ'], [-6, 27.2, Math.PI, 'YI'],
-    [-34.4, -34, Math.PI / 2, 'BVAR. ARTIGAS'], [12, 14, Math.PI / 2, 'PASAJE 214']
+    [-34.4, -34, Math.PI / 2, 'BVAR. ARTIGAS'], [12, 14, Math.PI / 2, 'PASAJE 214'],
+    [-36, -52.3, 0, '18 DE JULIO'], [28, -52.3, 0, '18 DE JULIO'], [-6, -58.2, Math.PI, 'PLAZA CAGANCHA'], [-42, -58.2, Math.PI, 'EJIDO']
   ]) {
     const M = new THREE.Matrix4().makeRotationY(ry).setPosition(cx_(x, VEREDA - 0.5), PISO_B, cz_(z, VEREDA - 0.5));
     geo.push(caja(0.08, 2.6, 0.08, 0, 0, 0, 0x5a5a5a).applyMatrix4(M));
@@ -687,6 +771,10 @@ export function crearBarrio(ctx) {
   manada('e', 6, ['normal', 'corredor', 'normal', 'normal', 'gateador', 'corredor'], 3.0, (x, z) => x > 14.6 && z > 1.5); // callejón y esquina, no adentro de la manzana
   manada('dep', 6, ['tanque', 'normal', 'normal', 'gateador', 'normal', 'corredor'], 3.2, (x, z) => !(z > 18.6 || x < 33.25));
   manada('dep', 2, ['corredor', 'normal'], 3.2, (x, z) => !(z > 18.6 || x < 33.25), 2);
+  { const col15 = (x, z) => (x - CAGANCHA.cx) ** 2 + (z - CAGANCHA.cz) ** 2 < 16; // v15: la plaza nueva y el puesto (la columna no)
+    manada('cagancha', 7, ['normal', 'corredor', 'normal', 'tirado', 'normal', 'tanque', 'normal'], 3.4, col15);
+    manada('cagancha', 3, ['corredor', 'normal', 'normal'], 3.4, col15, 3);
+    manada('av18', 4, ['normal', 'normal', 'corredor', 'normal'], 6, null, 2); }
   addZ(19.1, 18.4, 'normal', 'encerrado', { local: 'policlinica', caliente: 'e', atuendo: 'enfermera', cuerpo: 'comun' }); // la enfermera de guardia
   addZ(19.8, 16.8, 'corredor', 'encerrado', { local: 'policlinica', caliente: 'e', atuendo: 'oficinista', cuerpo: 'flaco' }); // el administrativo
   addZ(41.25, 10.4, 'normal', 'encerrado', { local: 'deposito', caliente: 'dep', atuendo: 'chofer', cuerpo: 'gordo' }); // el camionero
@@ -727,6 +815,10 @@ export function crearBarrio(ctx) {
     }
   }
 
+  // v15 · lo de la franja nueva (suelo, plaza, autos, cierres) va a su propia malla con culling: la malla de la calle de la v14 no crece
+  { const zc = wz(Z0_V14) - 0.3, av = edif.av18 || (edif.av18 = []), out = [];
+    for (const g of geo) { if (!g.boundingBox) g.computeBoundingBox(); (g.boundingBox.max.z < zc ? av : out).push(g); }
+    geo.length = 0; for (const g of out) geo.push(g); }
   return {
     manzanas: MANZANAS.map(m => ({ ...m, x0: wx(m.x0), x1: wx(m.x1), z0: wz(m.z0), z1: wz(m.z1) })),
     zonas: ZONAS.map(m => ({ ...m, x0: wx(m.x0), x1: wx(m.x1), z0: wz(m.z0), z1: wz(m.z1) })),
@@ -757,6 +849,7 @@ export function sueloCalle(xw, zw) {
   for (const V of VEREDAS_W) if (xw >= V.x0 && xw <= V.x1 && zw >= V.z0 && zw <= V.z1) return PISO_B + 0.07;
   // damero de la plaza
   if (x >= -34.75 && x <= 11.4 && z >= 1.5 && z <= 26.5) return PISO_B + 0.05;
+  if (x >= -34.75 && x <= -7.25 && z >= -84 && z <= -58.5) return PISO_B + 0.05; // v15: Plaza Cagancha
   // callejón
   if (x >= 11.3 && x <= 14.7 && z >= -31 && z <= 27) return PISO_B + 0.04;
   // calzadas

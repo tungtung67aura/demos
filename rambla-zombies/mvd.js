@@ -5,7 +5,7 @@ import * as THREE from 'https://esm.sh/three@0.160.0';
 import { amueblar, crearCalle, COMERCIANTES, MISIONES, piezasMueble } from './mvd2.js';
 import { crearRefugio, PUESTOS } from './refugio.js';
 import { acabar } from './acabados.js';
-import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ } from './mvd3.js';
+import { crearBarrio, marcoXZ, LOCALES_POS, pisoBarrio, zonaEn, sueloCalle, candidatosArboles, PISO_B, wx, wz, OX, OZ, PUESTO15 } from './mvd3.js';
 export { COMERCIANTES, MISIONES, PISO_B, OX, OZ };
 
 // compat: otros modos no usan esto, pero game.js todavía importa los nombres
@@ -28,7 +28,9 @@ const C = [
   ['garaje', -3.0, 2.4, 'estante', 'materiales'], ['garaje', 3.6, 2.8, 'cajon', 'balas'], ['garaje', 2.2, -2.0, 'mostrador', 'molotov'],
   ['conventillo', -3.2, 2.4, 'cama', 'nada'], ['conventillo', 3.6, 2.6, 'cajon', 'plata'], ['conventillo', 0, -0.2, 'mesa', 'comida'],
   ['policlinica', -3.4, 3.2, 'estante', 'botiquin'], ['policlinica', 3.4, 3.2, 'estante', 'botiquin'], ['policlinica', 0, -1.6, 'escritorio', 'arma:escopeta'], ['policlinica', 4.0, -2.6, 'locker', 'botiquin'],
-  ['deposito', -5, 5, 'estante', 'materiales'], ['deposito', 5, 5, 'estante', 'balas'], ['deposito', 0, -6.4, 'mostrador', 'molotov'], ['deposito', 5, 0, 'cajon', 'alijo']
+  ['deposito', -5, 5, 'estante', 'materiales'], ['deposito', 5, 5, 'estante', 'balas'], ['deposito', 0, -6.4, 'mostrador', 'molotov'], ['deposito', 5, 0, 'cajon', 'alijo'],
+  // v15 · Confitería La Paz (18 de Julio): al final de la lista, así los id de la v14 no cambian
+  ['confiteria', 3.6, 2.6, 'heladera', 'comida'], ['confiteria', 2.4, -1.0, 'mostrador', 'plata'], ['confiteria', -3.9, 2.6, 'estante', 'balas'], ['confiteria', 4.2, -2.2, 'cajon', 'molotov']
 ];
 export const NOTAS = [
   ['almacen', 1.5, -0.8, 'Libreta de fiado de Don Tito', 'Gómez, 2 yerbas. La de Yi, fiambre y pan. El Flaco del portón: nafta para el furgón, dice que paga el lunes. No va a haber lunes. Yo me encierro y que sea lo que Dios quiera.'],
@@ -215,8 +217,12 @@ export function crearMVD(scene) {
   for (const Q of MISIONES) { const [donde, x, z] = Q.donde; const p = lugar(donde, x, z); const L = donde.startsWith('@') ? null : LOCALES.find(l => l.id === donde);
     cosas.push({ id: Q.id, tipo: 'mision', m: Q, L, p, y: PISO + 0.2, abierto: false, visible: false }); }
   cosas.push({ id: 'alijo1', tipo: 'cont', mueble: 'el alijo de la plaza', botin: 'alijo', p: new THREE.Vector3(wx(-12), 0, wz(10.9)), y: PISO + 0.5, abierto: false, visible: false });
+  { const P = marcoXZ(PUESTO15.x, PUESTO15.z, PUESTO15.ry), f = new THREE.Vector3(0, 0, 0.9 - 0.35 - 0.6).applyMatrix4(P); // v15 · el cajón del puesto del Ejército (Plaza Cagancha)
+    cosas.push({ id: 'ejercito15', tipo: 'cont', mueble: 'el cajón del Ejército', botin: 'arma:fal', p: f, y: PISO + 0.7, abierto: false });
+    const b = new THREE.Vector3(1.6, 0, 0.7 - 1.0).applyMatrix4(P); cosas.push({ id: 'ejercito15b', tipo: 'cont', mueble: 'el botiquín de campaña', botin: 'botiquin', p: b, y: PISO + 0.6, abierto: false }); }
   cosas.push({ id: 'alijo2', tipo: 'cont', mueble: 'la valija del contrabandista', botin: 'alijo', p: new THREE.Vector3(wx(34.4), 0, wz(24.2)), y: PISO + 0.6, abierto: false });
-  for (const A of barrio.autosAlarma) cosas.push({ id: 'alarma' + cosas.length, tipo: 'alarma', p: A.p, y: PISO + 1, abierto: false });
+  const n15 = cosas.filter(c => c.id.startsWith('ejercito15') || (c.L && c.L.id === 'confiteria')).length; // v15: lo nuevo no corre los id de la v14 (partidas guardadas)
+  for (const A of barrio.autosAlarma) cosas.push({ id: 'alarma' + (cosas.length - n15), tipo: 'alarma', p: A.p, y: PISO + 1, abierto: false });
   for (const P of puertas) cosas.push({ id: 'puerta-' + P.id, tipo: 'puerta', puerta: P, p: P.p, y: P.y, abierto: false, L: P.L });
 
   // v11.1: plátanos en las veredas (mergeados, una sola malla) y conos de luz sodio con charco en el piso (una malla aditiva)
@@ -307,7 +313,7 @@ export function crearMVD(scene) {
       for (const q of manzanaM) {
         const M = q.M, cx = (M.x0 + M.x1) / 2, cz = (M.z0 + M.z1) / 2;
         const dx = Math.max(M.x0 - jx, 0, jx - M.x1), dz = Math.max(M.z0 - jz, 0, jz - M.z1);
-        q.m.visible = dx * dx + dz * dz < 72 * 72;
+        const R = M.lejos || 72; q.m.visible = dx * dx + dz * dz < R * R; // v15: la franja de 18 de Julio se apaga antes (62 m)
       }
       refrescar(t);
       const n = noche ? 1 : 0;

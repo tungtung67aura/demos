@@ -4555,6 +4555,9 @@ function hudMVD(l, zn, noche) {
   for (let k = -2; k <= 10; k++) { const a = k * 45, rel = ((a + deg + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<b style="left:${50 + rel / 1.6}%">${PUNTOS_C[((k % 8) + 8) % 8]}</b>`; }
   const marca = (p, cls) => { const ang = Math.atan2(-(p.x - J.pos.x), -(p.z - J.pos.z)), rel = ((((ang - yaw) * 180 / Math.PI) + 540) % 360) - 180; if (Math.abs(rel) < 80) html += `<i class="${cls}" style="left:${50 - rel / 1.6}%"></i>`; };
   marca(mvd.bote.p, 'bote'); if (mvdGuiaP) marca(mvdGuiaP, 'obj');
+  if (barrioAct === 'A') { // v15 · 18 de Julio: la primera vez que llegás a la avenida te enterás del puesto del Ejército; queda marcado hasta que lo abrís
+    if (!R.v15) { const zq = mvd.zona(J.pos.x, J.pos.z).id; if (zq === 'av18' || zq === 'cagancha') { R.v15 = true; aviso('18 de Julio · El Ejército dejó un puesto sanitario en la Plaza Cagancha (marcado en la brújula)'); sonido.objetivo(); } }
+    if (R.v15) { const c = mvd.cosas.find(q => q.id === 'ejercito15'); if (c && !c.abierto) marca(c.p, 'pieza'); } }
   for (const c of mvd.cosas) if ((c.tipo === 'secreto' && R.pistas.includes(c.s) && !c.abierto) || (c.tipo === 'mision' && c.visible && !c.abierto) || (c.tipo === 'npc' && MISIONES.some(q => q.npc === c.npc.id && R.misiones[q.id] === 'encontrado'))) marca(c.p, 'pieza');
   if (R.radio) for (const c of mvd.cosas) if (c.tipo === 'cont' && c.botin.startsWith('pieza:') && !c.abierto) marca(c.p, 'pieza');
   $('mvd-cinta').innerHTML = html;

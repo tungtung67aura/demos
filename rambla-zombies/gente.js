@@ -58,8 +58,13 @@ export const GENTE = [
 
 // ------------------------------------------------------------------ poses ------------------------------------------------------------------
 // cada pose devuelve un blanco (rotaciones del esqueleto) y el rig se acerca suave: las transiciones nunca saltan
+const T_BASE = { gy: 0, cy: 0.86, cx: 0, cz: 0, ry: 0, hx: 0, hy: 0, hz: 0, b0x: 0, b0z: -0.1, b1x: 0, b1z: 0.1, p0x: 0, p0z: 0, p1x: 0, p1z: 0, jaw: 0.02 };
 const T0 = () => ({ gy: 0, cy: 0.86, cx: 0, cz: 0, ry: 0, hx: 0, hy: 0, hz: 0, b0x: 0, b0z: -0.1, b1x: 0, b1z: 0.1, p0x: 0, p0z: 0, p1x: 0, p1z: 0, jaw: 0.02 });
 function pose(n, t, T) {
+  // v15 · ARREGLO del NPC que gira sin parar (desde v12): cada cuadro se parte de la pose base. Antes no se reiniciaban hy, ry, hx,
+  // hz, b0z/b1z, p0x/p1x ni jaw, y el seguimiento con la mirada (T.hy += …, T.ry += …) y los gestos (+=) se sumaban cuadro a cuadro:
+  // la cabeza y el torso giraban cada vez más rápido, el doble a 120 Hz (iPhone). Ahora el objetivo queda acotado.
+  Object.assign(T, T_BASE);
   const f = n.fase, res = Math.sin(t * 1.7 + f) * 0.012; // respiración
   T.cy = 0.86 + res; T.cx = 0.02 + res;
   const peso = Math.sin(t * 0.37 + f * 3); // cambia el peso de pierna cada tanto

@@ -541,6 +541,7 @@ export const PESOS_LUGAR = {
   mercado: { cocinero: 28, feriante: 16, turista: 18, playa: 6, penarol: 7, nacional: 7, lisa: 6, abuela: 3, montevideo: 3 },
   muelle: { pescador: 36, portuario: 12, turista: 6, surfer: 2, cuadros: 6, penarol: 6, nacional: 6, buzo: 4 },
   terminal: { portuario: 40, chofer: 12, mecanico: 10, cuadros: 6, penarol: 6, nacional: 6, oficinista: 4 },
+  avenida: { oficinista: 22, turista: 10, lisa: 12, montevideo: 10, buzo: 6, abuela: 6, penarol: 10, nacional: 10, murguero: 3, feriante: 3, celeste: 3 }, // v15 · 18 de Julio
   peatonal: { turista: 28, playa: 8, lisa: 10, montevideo: 8, oficinista: 6, abuela: 5, penarol: 8, nacional: 8, feriante: 4, cocinero: 3 }
 };
 // pequeñas diferencias de juego por oficio: el chaleco del policía aguanta más, el mecánico es duro, el oficinista no
